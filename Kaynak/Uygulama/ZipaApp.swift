@@ -8,5 +8,5 @@ struct ZipaApp: App {
 }
 
 extension Color {
-    static let zipaTuruncu = Color("Turuncu")
+    static let zipaTuruncu = Color(red: 0.86, green: 0.37, blue: 0.06)
 }

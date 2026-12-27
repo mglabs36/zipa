@@ -14,6 +14,8 @@ security list-keychains -d user -s "$K" $(security list-keychains -d user | tr -
 ID=$(security find-identity -v -p codesigning "$K" | awk '/[0-9]\)/{print $2; exit}'); test -n "$ID" || { echo "::error::Geçerli imza kimliği bulunamadı"; exit 1; }
 W="$(mktemp -d)"; mkdir "$W/Payload"; cp -R "$APP" "$W/Payload/"; X="$W/Payload/$(basename "$APP")"
 cp "$RUNNER_TEMP/uygulama.mobileprovision" "$X/embedded.mobileprovision"
+# uygulama içi güncellemenin hangi yoldan kurulacağını belirler (imzadan önce yazılır)
+/usr/libexec/PlistBuddy -c "Add :ZipaDagitim string adhoc" "$X/Info.plist"
 cat > "$W/yetki.plist" <<Y
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

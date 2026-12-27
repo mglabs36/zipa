@@ -1,0 +1,1 @@
+Uygulama içinden güncelleme eklendi. Derle düğmesi aşağıya taşındı, artık yazısı görünüyor.

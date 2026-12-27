@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AnaEkran: View {
     @StateObject private var derleyici = Derleyici()
+    @StateObject private var guncelleme = Guncelleme()
+    @Environment(\.scenePhase) private var evre
     @State private var kod = Self.ornek
     @AppStorage("ad") private var ad = "İlk Uygulamam"
     @AppStorage("kimlik") private var kimlik = "com.mglabs.zipa.deneme"
@@ -16,6 +18,7 @@ struct AnaEkran: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                GuncellemeKarti(g: guncelleme)
                 VStack(spacing: 10) {
                     alan("Uygulama adı", $ad)
                     Divider()
@@ -30,16 +33,20 @@ struct AnaEkran: View {
             .navigationTitle("Zipa")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Derle") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                        derleyici.basla(kod: kod, ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik)
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text("Zipa").font(.headline)
+                        Text(Guncelleme.surum).font(.caption2).foregroundStyle(.secondary)
                     }
-                    .fontWeight(.semibold)
-                    .disabled(!hazir)
                 }
             }
+            .task(id: evre) { if evre == .active { await guncelleme.denetle() } }
         }
+    }
+
+    private func derle() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        derleyici.basla(kod: kod, ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik)
     }
 
     private func alan(_ baslik: String, _ deger: Binding<String>, kod: Bool = false) -> some View {
@@ -54,9 +61,9 @@ struct AnaEkran: View {
         .font(.subheadline)
     }
 
-    @ViewBuilder private var sonuc: some View {
-        if derleyici.durum != .bekliyor {
-            VStack(alignment: .leading, spacing: 12) {
+    private var sonuc: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if derleyici.durum != .bekliyor {
                 ScrollView {
                     Text(derleyici.gunluk)
                         .font(.system(.footnote, design: .monospaced))
@@ -64,19 +71,26 @@ struct AnaEkran: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: derleyici.durum == .hata ? 180 : 60)
-                if derleyici.durum == .calisiyor { ProgressView().frame(maxWidth: .infinity) }
+                .frame(maxHeight: derleyici.durum == .hata ? 180 : 40)
+            }
+            HStack(spacing: 12) {
+                Button(action: derle) {
+                    Label("Derle", systemImage: "hammer.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!hazir)
                 if case .bitti(let ipa) = derleyici.durum {
                     ShareLink(item: ipa) {
                         Label("IPA'yı paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(.bordered)
                 }
             }
-            .padding()
-            .background(.bar)
+            .fontWeight(.semibold)
+            .controlSize(.large)
         }
+        .padding()
+        .background(.bar)
     }
 }
 
