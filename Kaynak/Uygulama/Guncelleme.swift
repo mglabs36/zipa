@@ -19,7 +19,8 @@ final class Guncelleme: ObservableObject {
         son = Date()
         var istek = URLRequest(url: u); istek.cachePolicy = .reloadIgnoringLocalCacheData; istek.timeoutInterval = 15
         guard let (veri, yanit) = try? await URLSession.shared.data(for: istek), (yanit as? HTTPURLResponse)?.statusCode == 200,
-              let y = try? JSONDecoder().decode(Yeni.self, from: veri) else { return }
+              let y = try? JSONDecoder().decode(Yeni.self, from: veri),
+              y.v.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil else { return }
         yeni = y.v.compare(Self.surum, options: .numeric) == .orderedDescending ? y : nil
     }
 

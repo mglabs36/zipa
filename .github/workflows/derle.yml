@@ -14,8 +14,13 @@ jobs:
   # Ayarları ve imza anahtarlarını uzun derlemeden önce denetler
   denetim:
     runs-on: ubuntu-24.04
+    outputs: { motor: "${{ steps.hazir.outputs.var }}" }
     steps:
       - uses: actions/checkout@v4
+      - name: Motor hazır mı?
+        id: hazir
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: if gh release view "$MOTOR" >/dev/null 2>&1; then echo "var=1" >> "$GITHUB_OUTPUT"; else echo "var=0" >> "$GITHUB_OUTPUT"; fi
       - name: Ayarları dene (clang + ld64.lld)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lld clang >/dev/null
@@ -31,16 +36,13 @@ jobs:
   # Derleyici motoru bir kez yapılır, sonraki sürümler hazırını kullanır
   motor:
     needs: denetim
+    if: needs.denetim.outputs.motor == '0'
     runs-on: macos-15
     timeout-minutes: 350
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Hazır mı?
-        id: hazir
-        run: if gh release view "$MOTOR" >/dev/null 2>&1; then echo "var=1" >> "$GITHUB_OUTPUT"; else echo "var=0" >> "$GITHUB_OUTPUT"; fi
       - name: Motoru yap
-        if: steps.hazir.outputs.var == '0'
         run: |
           which ninja || brew install ninja
           if ! bash araclar/motor-yap.sh "$LLVM" > motor.log 2>&1; then
@@ -49,13 +51,13 @@ jobs:
           fi
           tail -5 motor.log
       - name: Motoru sakla
-        if: steps.hazir.outputs.var == '0'
         run: |
           tar -czf motor.tar.gz motor
           gh release create "$MOTOR" motor.tar.gz --prerelease --title "Derleyici motoru (LLVM $LLVM)" --notes "Zipa derlenirken kullanılan hazır Clang ve LLD kütüphaneleri. Kurulacak bir uygulama değildir. LLVM, Apache 2.0 (LLVM istisnalı) lisansıyla dağıtılır."
 
   uygulama:
-    needs: motor
+    needs: [denetim, motor]
+    if: ${{ !cancelled() && needs.denetim.result == 'success' && (needs.motor.result == 'success' || needs.motor.result == 'skipped') }}
     runs-on: macos-26
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
