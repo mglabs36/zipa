@@ -1,0 +1,7 @@
+motor/
+insa/
+*.xcodeproj
+*.ipa
+sayfa/
+Payload/
+.DS_Store

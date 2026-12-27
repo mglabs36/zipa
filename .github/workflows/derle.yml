@@ -1,0 +1,96 @@
+name: Zipa derle
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: zipa, cancel-in-progress: false }
+env:
+  LLVM: "19.1.7"
+  MOTOR: "motor-llvm-19.1.7-1"
+jobs:
+  # Ayarları ve imza anahtarlarını uzun derlemeden önce denetler
+  denetim:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ayarları dene (clang + ld64.lld)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lld clang >/dev/null
+          bash deneme/dene.sh
+      - name: Apple hesabını denetle
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+        run: node araclar/ios-hazirla.js
+
+  # Derleyici motoru bir kez yapılır, sonraki sürümler hazırını kullanır
+  motor:
+    needs: denetim
+    runs-on: macos-15
+    timeout-minutes: 350
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hazır mı?
+        id: hazir
+        run: if gh release view "$MOTOR" >/dev/null 2>&1; then echo "var=1" >> "$GITHUB_OUTPUT"; else echo "var=0" >> "$GITHUB_OUTPUT"; fi
+      - name: Motoru yap
+        if: steps.hazir.outputs.var == '0'
+        run: |
+          which ninja || brew install ninja
+          if ! bash araclar/motor-yap.sh "$LLVM" > motor.log 2>&1; then
+            tail -60 motor.log
+            { grep -nE -A6 'error:|CMake Error|FAILED' motor.log || tail -20 motor.log; } | head -40 | sed 's/^/::error::/' ; exit 1
+          fi
+          tail -5 motor.log
+      - name: Motoru sakla
+        if: steps.hazir.outputs.var == '0'
+        run: |
+          tar -czf motor.tar.gz motor
+          gh release create "$MOTOR" motor.tar.gz --prerelease --title "Derleyici motoru (LLVM $LLVM)" --notes "Zipa derlenirken kullanılan hazır Clang ve LLD kütüphaneleri. Kurulacak bir uygulama değildir. LLVM, Apache 2.0 (LLVM istisnalı) lisansıyla dağıtılır."
+
+  uygulama:
+    needs: motor
+    runs-on: macos-26
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sürüm ve motor
+        run: |
+          echo "VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+          gh release download "$MOTOR" -p motor.tar.gz && tar -xzf motor.tar.gz
+          cp motor/LLVM-LISANS.txt MiniSDK/
+          brew install xcodegen && xcodegen generate
+      - name: Derle
+        run: |
+          if ! xcodebuild -project Zipa.xcodeproj -scheme Zipa -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath insa \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" CODE_SIGNING_ALLOWED=NO build > derleme.log 2>&1; then
+            tail -60 derleme.log
+            { grep -E -A3 'error:|Undefined symbols|ld:' derleme.log || tail -20 derleme.log; } | head -40 | sed 's/^/::error::/' ; exit 1
+          fi
+          A=insa/Build/Products/Release-iphoneos/Zipa.app; ls -lh "$A"; test -f "$A/MiniSDK/include/ZipaUI.h"
+          mkdir Payload && cp -R "$A" Payload/ && zip -qry Zipa-imzasiz.ipa Payload
+      - name: Ad Hoc imzala
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+        run: |
+          GITHUB_ENV="$RUNNER_TEMP/ortam" node araclar/ios-hazirla.js
+          export $(cat "$RUNNER_TEMP/ortam")
+          bash araclar/ios-adhoc.sh insa/Build/Products/Release-iphoneos/Zipa.app Zipa.ipa
+      - name: Yayınla
+        run: |
+          node araclar/ios-sayfa.js
+          gh release create "v$VERSION" Zipa.ipa Zipa-imzasiz.ipa --target "$GITHUB_SHA" --latest --title "Zipa $VERSION" \
+            --notes "Kurulum sayfası: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ · Zipa-imzasiz.ipa SideStore içindir."
+          cp Kaynak/Assets.xcassets/AppIcon.appiconset/simge.png sayfa/logo.png
+          cd sayfa && git init -q -b gh-pages && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Kurulum sayfası $VERSION"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

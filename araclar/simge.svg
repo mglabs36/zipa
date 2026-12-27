@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="z" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#3b2a86"/><stop offset="1" stop-color="#130b33"/></linearGradient>
+<radialGradient id="p" cx=".5" cy=".5" r=".55"><stop offset="0" stop-color="#7a5cff" stop-opacity=".55"/><stop offset="1" stop-color="#7a5cff" stop-opacity="0"/></radialGradient>
+<linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#ff7a2f"/></linearGradient>
+<linearGradient id="dis" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6e4"/><stop offset="1" stop-color="#ffbe6b"/></linearGradient>
+<linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d5cdf2"/></linearGradient>
+<filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="16"/></filter></defs>
+<rect width="1024" height="1024" fill="url(#z)"/><rect width="1024" height="1024" fill="url(#p)"/><g transform="translate(512 512) scale(1.16) translate(-512 -512)">
+<g opacity=".45" filter="url(#g)" transform="translate(0 18)" fill="#0a0522"><rect x="226" y="206" width="572" height="112" rx="56"/><rect x="226" y="706" width="572" height="112" rx="56"/></g>
+<g transform="translate(742 300) rotate(137.33)"><rect x="-20" y="-70" width="665.6" height="140" rx="60" fill="#0f0829" opacity=".55"/><rect x="4.8" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="52.9" y="-12" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="101.1" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="149.2" y="-12" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="197.3" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="245.4" y="-12" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="293.6" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="341.7" y="-12" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="389.8" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="437.9" y="-12" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="486.0" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="534.2" y="-12" width="38.5" height="68" rx="11" fill="url(#dis)"/><rect x="582.3" y="-56" width="38.5" height="68" rx="11" fill="url(#dis)"/></g>
+<rect x="226" y="206" width="572" height="112" rx="56" fill="url(#b)"/><rect x="226" y="706" width="572" height="112" rx="56" fill="url(#b)"/>
+<g transform="translate(512 512) rotate(137.33)"><g opacity=".5" filter="url(#g)" transform="translate(10 -16)"><rect x="-74" y="-80" width="148" height="160" rx="42" fill="#0a0522"/></g>
+<rect x="-74" y="-80" width="148" height="160" rx="42" fill="url(#m)"/><rect x="-40" y="-17" width="80" height="34" rx="17" fill="#2a1d66"/></g>
+</g></svg>
