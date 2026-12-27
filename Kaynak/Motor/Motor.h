@@ -1,13 +1,23 @@
 // Swift'in çağırdığı motor arayüzü. Dönen metin zipa_birak ile bırakılır.
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 /// Tek bir Objective-C dosyasını derleyip çalıştırılabilir iPhone programına dönüştürür. Derleyici çıktısı *gunluk içine yazılır.
 bool zipa_derle(const char *kaynak, const char *klasor, const char *program, const char *sdk, char **gunluk);
-/// Program ve Info.plist'ten IPA yapar.
-bool zipa_paketle(const char *program, const char *infoPlist, const char *ipa);
+typedef struct {
+    const char *kimlik, *takim, *profil, *sertifika, *araSertifika, *kokSertifika; // profil ve sertifikalar dosya yolu
+    const uint8_t *anahtar;                                                       // 512 bayt: n + d
+} ZipaImza;
+/// Program ve Info.plist'ten IPA yapar. imza NULL ise IPA imzasız olur. Hata varsa metni döner (zipa_birak ile bırakılır), yoksa NULL.
+char *zipa_paketle(const char *program, const char *infoPlist, const ZipaImza *imza, const char *ipa);
+/// App Store Connect anahtarından (32 bayt özel, 65 bayt açık) imza anahtarını türetir: 512 bayt n + d.
+void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc);
+/// Sertifika isteği (CSR, DER). sonuc en az 2048 bayt olmalı; uzunluk döner.
+size_t zipa_sertifika_istegi(const uint8_t *anahtar, uint8_t *sonuc);
 void zipa_birak(char *metin);
 #ifdef __cplusplus
 }

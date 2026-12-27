@@ -2,11 +2,12 @@
 
 Kodu iPhone'un içinde derleyip IPA'ya çeviren uygulama. MGLabs by Mahsun.
 
-**0.1:** tek dosyalık Objective-C uygulamasını telefonda derler, imzasız IPA verir (SideStore ile kurulur).
+**Şu an:** tek dosyalık Objective-C uygulamasını telefonda derler; imzasız (SideStore) ya da Ad Hoc imzalı IPA verir. Kendini uygulama içinden günceller.
 
-Sıradaki: IPA imzalama · Swift · zip içe aktarma ve Xcode projesi dönüştürme (Storyboard ve Core Data dahil) · kod editörü.
+Sıradaki: Swift · zip içe aktarma ve Xcode projesi dönüştürme (Storyboard ve Core Data dahil) · kod editörü.
 
 - `Kaynak/Motor`: derleme motoru (uygulamaya gömülü Clang ve LLD)
+- `Kaynak/Motor/Imza.hpp`: Apple'ın codesign çıktısıyla aynı düzeni üreten iOS imzası
 - `Kaynak/Uygulama`: ekranlar
 - `MiniSDK`: elle yazılmış küçük UIKit bildirimleri. Apple SDK'sı içermez.
 - `deneme/dene.sh`: motorun ayarlarını bilgisayarda dener

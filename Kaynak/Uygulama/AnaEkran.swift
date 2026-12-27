@@ -5,6 +5,9 @@ struct AnaEkran: View {
     @StateObject private var guncelleme = Guncelleme()
     @Environment(\.scenePhase) private var evre
     @State private var kod = Self.ornek
+    @StateObject private var imza = ImzaDeposu()
+    @State private var imzaAcik = false
+    @AppStorage("imzali") private var imzali = false
     @AppStorage("ad") private var ad = "İlk Uygulamam"
     @AppStorage("kimlik") private var kimlik = "com.mglabs.zipa.deneme"
 
@@ -23,6 +26,20 @@ struct AnaEkran: View {
                     alan("Uygulama adı", $ad)
                     Divider()
                     alan("Bundle ID", $kimlik, kod: true)
+                    Divider()
+                    HStack(spacing: 12) {
+                        Text("İmza").foregroundStyle(.secondary)
+                        Spacer()
+                        if imza.hesap != nil {
+                            Button { imzaAcik = true } label: { Image(systemName: "key.fill") }.accessibilityLabel("Apple anahtarı")
+                        }
+                        Picker("İmza", selection: $imzali) {
+                            Text("İmzasız").tag(false)
+                            Text("Ad Hoc").tag(true)
+                        }
+                        .pickerStyle(.segmented).fixedSize()
+                    }
+                    .font(.subheadline)
                 }
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -40,13 +57,15 @@ struct AnaEkran: View {
                     }
                 }
             }
+            .onChange(of: imzali) { yeni in if yeni && imza.hesap == nil { imzaAcik = true } }
+            .sheet(isPresented: $imzaAcik, onDismiss: { if imza.hesap == nil { imzali = false } }) { ImzaEkrani(depo: imza) }
             .task(id: evre) { if evre == .active { await guncelleme.denetle() } }
         }
     }
 
     private func derle() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        derleyici.basla(kod: kod, ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik)
+        derleyici.basla(kod: kod, ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik, hesap: imzali ? imza.hesap : nil)
     }
 
     private func alan(_ baslik: String, _ deger: Binding<String>, kod: Bool = false) -> some View {

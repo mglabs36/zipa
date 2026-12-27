@@ -68,9 +68,4 @@ extern "C" bool zipa_derle(const char *kaynak, const char *klasor, const char *p
     return tamam;
 }
 
-extern "C" bool zipa_paketle(const char *program, const char *infoPlist, const char *ipa) {
-    const std::string k = "Payload/Uygulama.app/";
-    return zipa::zipYaz(ipa, {{k + "Info.plist", infoPlist, false}, {k + "Uygulama", program, true}});
-}
-
 extern "C" void zipa_birak(char *metin) { free(metin); }

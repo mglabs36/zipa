@@ -11,17 +11,25 @@ final class Derleyici: ObservableObject {
         s.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
     }
 
-    func basla(kod: String, ad: String, kimlik: String) {
+    func basla(kod: String, ad: String, kimlik: String, hesap: ImzaHesabi?) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
         gunluk = "Derleniyor…"
         Task {
             let t0 = Date()
-            let s = await Task.detached(priority: .userInitiated) { Self.yap(kod: kod, ad: ad, kimlik: kimlik) }.value
+            var imza: ImzaPaketi?
+            if let hesap {
+                gunluk = "İmza hazırlanıyor…"
+                do { imza = try await AppleBaglantisi(hesap).imzaHazirla(kimlik: kimlik, ad: ad) } catch {
+                    gunluk = "İmza hazırlanamadı.\n\(error.localizedDescription)"; durum = .hata; return
+                }
+                gunluk = "Derleniyor…"
+            }
+            let s = await Task.detached(priority: .userInitiated) { [imza] in Self.yap(kod: kod, ad: ad, kimlik: kimlik, imza: imza) }.value
             let sure = Date().timeIntervalSince(t0).formatted(.number.precision(.fractionLength(1)))
             if let ipa = s.ipa {
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
-                gunluk = s.gunluk + "✓ \(ipa.lastPathComponent) hazır\n\(sure) saniye · \(boy / 1024) KB · imzasız"
+                gunluk = s.gunluk + "✓ \(ipa.lastPathComponent) hazır\n\(sure) saniye · \(boy / 1024) KB · \(imza == nil ? "imzasız" : "Ad Hoc imzalı")"
                 durum = .bitti(ipa)
             } else {
                 gunluk = s.gunluk.isEmpty ? "Bilinmeyen hata" : s.gunluk
@@ -30,7 +38,7 @@ final class Derleyici: ObservableObject {
         }
     }
 
-    nonisolated private static func yap(kod: String, ad: String, kimlik: String) -> (ipa: URL?, gunluk: String) {
+    nonisolated private static func yap(kod: String, ad: String, kimlik: String, imza: ImzaPaketi?) -> (ipa: URL?, gunluk: String) {
         let fm = FileManager.default
         guard let sdk = Bundle.main.url(forResource: "MiniSDK", withExtension: nil) else { return (nil, "MiniSDK uygulamanın içinde bulunamadı.") }
         do {
@@ -57,8 +65,23 @@ final class Derleyici: ObservableObject {
             try PropertyListSerialization.data(fromPropertyList: bilgi, format: .xml, options: 0).write(to: plist)
             let temiz = ad.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
             let ipa = k.appendingPathComponent((temiz.isEmpty ? "Uygulama" : temiz) + ".ipa")
-            guard zipa_paketle(program.path, plist.path, ipa.path) else { return (nil, yazi + "IPA dosyası yazılamadı.") }
+            if let h = paketle(program: program.path, plist: plist.path, ipa: ipa.path, kimlik: kimlik, imza: imza) { return (nil, yazi + h) }
             return (ipa, yazi)
         } catch { return (nil, error.localizedDescription) }
+    }
+
+    nonisolated private static func paketle(program: String, plist: String, ipa: String, kimlik: String, imza: ImzaPaketi?) -> String? {
+        var h: UnsafeMutablePointer<CChar>?
+        if let i = imza {
+            guard let ara = Bundle.main.path(forResource: "AppleWWDRCAG3", ofType: "cer"), let kok = Bundle.main.path(forResource: "AppleRootCA", ofType: "cer") else { return "Apple sertifikaları bulunamadı." }
+            i.anahtar.withUnsafeBytes { a in
+                kimlik.withCString { k in i.takim.withCString { t in i.profil.path.withCString { p in i.sertifika.path.withCString { s in ara.withCString { ar in kok.withCString { ko in
+                    var z = ZipaImza(kimlik: k, takim: t, profil: p, sertifika: s, araSertifika: ar, kokSertifika: ko, anahtar: a.bindMemory(to: UInt8.self).baseAddress)
+                    h = zipa_paketle(program, plist, &z, ipa)
+                } } } } } }
+            }
+        } else { h = zipa_paketle(program, plist, nil, ipa) }
+        defer { zipa_birak(h) }
+        return h.map { String(cString: $0) }
     }
 }

@@ -24,7 +24,9 @@ jobs:
       - name: Ayarları dene (clang + ld64.lld)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lld clang >/dev/null
-          bash deneme/dene.sh
+          bash deneme/dene.sh | tee son.txt && cp "$(tail -1 son.txt)/uyg" ornek-program
+      - uses: actions/upload-artifact@v4
+        with: { name: ornek-program, path: ornek-program, retention-days: 1 }
       - name: Apple hesabını denetle
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -87,6 +89,22 @@ jobs:
           GITHUB_ENV="$RUNNER_TEMP/ortam" node araclar/ios-hazirla.js
           export $(cat "$RUNNER_TEMP/ortam")
           bash araclar/ios-adhoc.sh insa/Build/Products/Release-iphoneos/Zipa.app Zipa.ipa
+      - uses: actions/download-artifact@v4
+        with: { name: ornek-program }
+      - name: Zipa'nın imzasını Apple'ın codesign aracıyla denetle
+        run: |
+          export $(cat "$RUNNER_TEMP/ortam")
+          mkdir -p sinama/Uygulama.app/_CodeSignature cikti
+          cp "$RUNNER_TEMP/uygulama.mobileprovision" sinama/Uygulama.app/embedded.mobileprovision
+          plutil -create xml1 sinama/Uygulama.app/Info.plist
+          for K in "CFBundleIdentifier com.mglabs.zipa" "CFBundleExecutable Uygulama" "CFBundlePackageType APPL" "CFBundleShortVersionString 1.0" "CFBundleVersion 1" "MinimumOSVersion 16.0"; do plutil -insert ${K% *} -string "${K#* }" sinama/Uygulama.app/Info.plist; done
+          node -e 'const f=require("fs"),j=require("crypto").createPrivateKey(f.readFileSync(process.env.RUNNER_TEMP+"/imza.key")).export({format:"jwk"}),b=x=>{x=Buffer.from(x,"base64url");return Buffer.concat([Buffer.alloc(256-x.length),x])};f.writeFileSync(process.env.RUNNER_TEMP+"/nd",Buffer.concat([b(j.n),b(j.d)]),{mode:0o600})'
+          c++ -std=c++17 -O2 -w -o imza-dene deneme/imza.cpp
+          ./imza-dene imzala ornek-program sinama/Uygulama.app "$RUNNER_TEMP/nd" "$RUNNER_TEMP/imza.cer" Kaynak/Imza/AppleWWDRCAG3.cer Kaynak/Imza/AppleRootCA.cer com.mglabs.zipa "$TEAM_ID" cikti Info.plist,embedded.mobileprovision
+          cp cikti/program sinama/Uygulama.app/Uygulama && chmod 755 sinama/Uygulama.app/Uygulama && cp cikti/CodeResources sinama/Uygulama.app/_CodeSignature/
+          if ! codesign --verify --deep --strict --verbose=4 sinama/Uygulama.app > denetim.log 2>&1; then sed 's/^/::error::/' denetim.log; exit 1; fi
+          codesign -dv --verbose=2 sinama/Uygulama.app 2>&1 | grep -E 'Identifier|Authority|Sealed' ; codesign -d --entitlements - sinama/Uygulama.app 2>/dev/null | head -20
+          echo "::notice::Zipa'nın imzası codesign denetiminden geçti: $(tr '\n' ' ' < denetim.log)"
       - name: Yayınla
         run: |
           node araclar/ios-sayfa.js

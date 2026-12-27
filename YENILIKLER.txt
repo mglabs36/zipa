@@ -1,1 +1,1 @@
-Uygulama içinden güncelleme eklendi. Derle düğmesi aşağıya taşındı, artık yazısı görünüyor.
+Ad Hoc imza geldi: Apple anahtarını (.p8) bir kez gir, IPA telefonda kendi sertifikanla imzalansın.

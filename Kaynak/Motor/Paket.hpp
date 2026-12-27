@@ -6,12 +6,18 @@
 #include <vector>
 
 namespace zipa {
-struct Girdi { std::string ad, yol; bool calisir; };
+struct Girdi { std::string ad; std::vector<uint8_t> veri; bool calisir; };
 
 inline uint32_t crc32(const std::vector<uint8_t> &v) {
     static uint32_t t[256]; static bool hazir = false;
     if (!hazir) { for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; t[i] = c; } hazir = true; }
     uint32_t c = ~0u; for (uint8_t b : v) c = t[(c ^ b) & 255] ^ (c >> 8); return ~c;
+}
+
+inline bool dosyaOku(const std::string &yol, std::vector<uint8_t> &v) {
+    FILE *k = fopen(yol.c_str(), "rb"); if (!k) return false;
+    uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, k)) > 0) v.insert(v.end(), b, b + n);
+    return fclose(k) == 0;
 }
 
 inline bool zipYaz(const std::string &hedef, const std::vector<Girdi> &girdiler) {
@@ -21,10 +27,7 @@ inline bool zipYaz(const std::string &hedef, const std::vector<Girdi> &girdiler)
     auto s4 = [&](std::vector<uint8_t> &o, uint32_t v) { s2(o, v & 0xffff); s2(o, v >> 16); };
     bool tamam = true;
     for (auto &g : girdiler) {
-        std::vector<uint8_t> veri;
-        FILE *k = fopen(g.yol.c_str(), "rb"); if (!k) { tamam = false; break; }
-        uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, k)) > 0) veri.insert(veri.end(), b, b + n);
-        fclose(k);
+        const auto &veri = g.veri;
         // ortak alanlar: sürüm, UTF-8 bayrağı, yöntem, saat, tarih (2026-01-01), crc, boylar, ad boyu
         std::vector<uint8_t> ortak; s2(ortak, 20); s2(ortak, 0x0800); s2(ortak, 0); s2(ortak, 0); s2(ortak, (46 << 9) | (1 << 5) | 1);
         s4(ortak, crc32(veri)); s4(ortak, veri.size()); s4(ortak, veri.size()); s2(ortak, g.ad.size()); s2(ortak, 0);
