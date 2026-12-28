@@ -11,7 +11,7 @@ env:
   MOTOR: "motor-swift-6.3.3-1"
 jobs:
   swift-motor:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 350
     env: { GH_TOKEN: "${{ github.token }}", CCACHE_DIR: "${{ github.workspace }}/.ccache", CCACHE_MAXSIZE: "3G" }
     steps:
@@ -20,9 +20,14 @@ jobs:
         with: { path: .ccache, key: "swift-ccache-${{ github.run_id }}", restore-keys: "swift-ccache-" }
       - name: Swift derleyicisini iPhone için üret
         run: |
-          brew install ninja ccache >/dev/null 2>&1 || true
+          mkdir -p arac
+          curl -fsSL --retry 3 -o n.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-mac.zip && unzip -qo n.zip -d arac
+          curl -fsSL --retry 3 https://github.com/ccache/ccache/releases/download/v4.11.3/ccache-4.11.3-darwin.tar.gz | tar -xz -C arac --strip-components 1
+          export PATH="$PWD/arac:$PATH"; ninja --version; ccache --version | head -1; sysctl -n hw.ncpu
           xcodebuild -version | head -1; df -h . | tail -1
-          if ! bash araclar/swift-motor-yap.sh "$SWIFT" > motor.log 2>&1; then
+          KOD=0; perl -e 'alarm 18600; exec @ARGV' bash araclar/swift-motor-yap.sh "$SWIFT" > motor.log 2>&1 || KOD=$?
+          if [ $KOD = 142 ]; then echo "::error::SÜRE DOLDU, önbellek saklandı: $(grep -E '^\[[0-9]+/' motor.log | tail -1 | cut -c1-80)"; exit 1; fi
+          if [ $KOD != 0 ]; then
             { echo "SON SATIRLAR"; tail -25 motor.log; echo; echo "HATALAR"; grep -nE -A4 'error:|CMake Error|FAILED:' motor.log | cut -c1-400 | head -90; } | python3 -c 'import sys;print("::error::"+sys.stdin.read()[:30000].replace("%","%25").replace("\r","").replace("\n","%0A"))'
             exit 1
           fi
