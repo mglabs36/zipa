@@ -10,7 +10,7 @@ concurrency: { group: swift-kaynak, cancel-in-progress: true }
 env: { S: "6.3.3", CIKTI: "swift-kaynak-6.3.3-1", MOTOR: "motor-swift-6.3.3-1" }
 jobs:
   swift-kaynak:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 40
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
