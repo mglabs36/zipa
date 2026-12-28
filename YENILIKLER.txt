@@ -1,1 +1,1 @@
-Güvenlik düzeltmeleri: kötü niyetli bir proje başka bir uygulamanın yerine geçemez, başka projelerinin dosyalarına uzanamaz. Klasörsüz iki zip artık birbirinin yerine geçmez.
+"Tek dosya kod yaz" ekranındaki kodun artık saklanıyor: ekrandan çıksan da Zipa kapansa da yerinde kalır. Örneğe dön düğmesi örnek kodu geri getirir.

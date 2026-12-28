@@ -24,5 +24,8 @@ func paket(_ ana: String, _ ek: String) throws -> URL {
 let iyi = try paket("com.a.b", "com.a.b.ek"), baska = try paket("com.a.baska", "com.a.baska.ek"), ekiBaska = try paket("com.a.b", "com.a.bc")
 dogru(ProjeBilgi.kimlikSorunu(iyi, beklenen: "com.a.b") == nil, "doğru Bundle ID geri çevrildi")
 for k in [baska, ekiBaska, gecici] { dogru(ProjeBilgi.kimlikSorunu(k, beklenen: "com.a.b") != nil, "yanlış Bundle ID kabul edildi") }
+let kd = KodDosyasi(klasor: gecici.appendingPathComponent("kod"), uzanti: "swift", ornek: "örnek")
+dogru(kd.oku() == "örnek", "ilk kod"); try kd.yaz("let ş = \"1\"\n"); dogru(kd.oku() == "let ş = \"1\"\n", "kod saklanmadı")
+try kd.yaz(""); dogru(kd.oku() == "", "boş kod"); try kd.yaz("örnek"); dogru(KodDosyasi(klasor: kd.klasor, uzanti: "swift", ornek: "yeni").oku() == "yeni", "örneğe dönüş")
 _ = try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)
 print("Info.plist birleştirme tamam: \(p.count) anahtar")
