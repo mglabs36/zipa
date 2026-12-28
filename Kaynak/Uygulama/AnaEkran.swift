@@ -239,6 +239,7 @@ struct SonucAlani: View {
                 } label: { Label("Derle", systemImage: "hammer.fill").frame(maxWidth: .infinity) }
                 .buttonStyle(.borderedProminent)
                 .disabled(!hazir)
+                if let g = derleyici.gunlukDosyasi { ShareLink(item: g) { Label("Günlüğü paylaş", systemImage: "square.and.arrow.up").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(.bordered) }
                 if case .bitti(let ipa) = derleyici.durum {
                     ShareLink(item: ipa) { Label("Paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                 }

@@ -1,1 +1,1 @@
-Yeni görünüm: Projeler, Yayınlar, Telefonlar ve Ayarlar sekmeleri. Yayınla düğmesi uygulamanı tek bağlantıyla dağıtır, yeni sürüm uygulamanın içinde sorulur. Arkadaşının UDID'sini uzaktan ekleyebilirsin.
+Derleme hata verirse Günlüğü paylaş düğmesi çıkıyor. Hatalar ve Xcode günlüğünün tamamı tek metin dosyasında.

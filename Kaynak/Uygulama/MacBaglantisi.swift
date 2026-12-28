@@ -27,6 +27,9 @@ final class MacDeposu: ObservableObject {
     func sil() { SecItemDelete(Self.sorgu as CFDictionary); hesap = nil }
 }
 
+/// Xcode'un hatası: ekranda özeti görünür, tam günlük paylaşılacak dosyaya girer
+struct DerlemeHatasi: LocalizedError { let ozet: String, gunluk: String; var errorDescription: String? { ozet } }
+
 /// Projeyi kilitleyip GitHub'daki Mac'e gönderir, sonucu alıp açar.
 struct MacBaglantisi: Sendable {
     let h: MacHesabi
@@ -93,8 +96,13 @@ struct MacBaglantisi: Sendable {
                 if let s = i.dosyalar.first(where: { $0.ad == "sonuc" || $0.ad == "hata" }) {
                     let ham = try await istek("GET", s.adres, kabul: "application/octet-stream").0
                     guard let v = try? MacKilidi.ac(ham, h.anahtar) else { await isiSil(no); throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. Mac ayarlarından kilit anahtarını yeniden ekle.") }
+                    if s.ad == "hata" {
+                        var tam = ""
+                        if let g = i.dosyalar.first(where: { $0.ad == "gunluk" }), let ham = try? await istek("GET", g.adres, kabul: "application/octet-stream").0, let t = try? MacKilidi.ac(ham, h.anahtar) { tam = String(decoding: t, as: UTF8.self) }
+                        await isiSil(no)
+                        throw DerlemeHatasi(ozet: String(decoding: v, as: UTF8.self), gunluk: tam)
+                    }
                     await isiSil(no)
-                    if s.ad == "hata" { throw Sorun(String(decoding: v, as: UTF8.self)) }
                     return v
                 }
                 switch i.durum {

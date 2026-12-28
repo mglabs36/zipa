@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 enum Dil: String, CaseIterable, Identifiable {
     case swift = "Swift", objc = "Objective-C"
@@ -15,7 +15,10 @@ enum Derlenecek { case kod(String, Dil), proje(Proje), mac(Proje, MacHesabi) }
 @MainActor
 final class Derleyici: ObservableObject {
     enum Durum: Equatable { case bekliyor, calisiyor, bitti(URL), hata }
-    @Published var durum: Durum = .bekliyor
+    @Published var durum: Durum = .bekliyor { didSet { gunlukDosyasi = durum == .hata ? gunlukYaz() : nil } }
+    /// Hata olunca paylaşılabilen metin dosyası
+    @Published private(set) var gunlukDosyasi: URL?
+    private var tamGunluk = "", isBilgisi = ""
     @Published var gunluk = ""
     /// Fermuarın ne kadarının kapandığı (0-1)
     @Published private(set) var ilerleme = 0.0
@@ -24,6 +27,14 @@ final class Derleyici: ObservableObject {
     private(set) var kurulacak: KurulacakUygulama?
     private var yenidenImza = false
     private var son: (is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi)?
+
+    private func gunlukYaz() -> URL? {
+        let ad = isBilgisi.split(separator: "\n").first?.dropFirst(10).prefix { $0 != "(" }.filter { $0.isLetter || $0.isNumber || $0 == " " }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: " ", with: "-") ?? ""
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("Zipa-gunluk-\(ad.isEmpty ? "uygulama" : ad).txt")
+        var m = "Zipa \(Guncelleme.surum), iOS \(UIDevice.current.systemVersion)\n\(Date().formatted(date: .long, time: .shortened))\n\(isBilgisi)\n\n=== HATA ===\n\(gunluk)\n"
+        if !tamGunluk.isEmpty { m += "\n=== XCODE GÜNLÜĞÜ ===\n\(tamGunluk)\n" }
+        return (try? Data(m.utf8).write(to: u, options: .atomic)).map { u }
+    }
 
     /// Yeni telefon eklendikten sonra aynı uygulamayı yeniden imzalar.
     func yenidenDerle() -> Bool {
@@ -39,6 +50,13 @@ final class Derleyici: ObservableObject {
     func basla(_ is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi?) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
+        tamGunluk = ""
+        switch is_ {
+        case .kod(_, let d): isBilgisi = "Uygulama: \(ad) (\(kimlik))\nTür: tek dosya, \(d.rawValue)\nDerlendiği yer: bu telefon"
+        case .proje(let p): isBilgisi = "Uygulama: \(ad) (\(kimlik)), sürüm \(p.surum)\nTür: \(p.tur)\nDerlendiği yer: bu telefon"
+        case .mac(let p, _): isBilgisi = "Uygulama: \(ad) (\(kimlik)), sürüm \(p.surum)\nTür: \(p.tur)\nDerlendiği yer: GitHub'daki Mac"
+        }
+        isBilgisi += "\nİmza: \(hesap == nil ? "imzasız" : "Ad Hoc")"
         ilerleme = 0.06; kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
         gunluk = "Derleniyor…"
         if case .mac(let p, let m) = is_ { macte(p, m, ad: ad, kimlik: kimlik, hesap: hesap); return }
@@ -125,7 +143,7 @@ final class Derleyici: ObservableObject {
                 if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum, yayin: yayin, simge: p.simge) }
                 ilerleme = 1
                 durum = .bitti(ipa)
-            } catch { gunluk = error.localizedDescription; durum = .hata }
+            } catch { tamGunluk = (error as? DerlemeHatasi)?.gunluk ?? ""; gunluk = error.localizedDescription; durum = .hata }
         }
     }
     /// Mac'ten gelen paket duruyorsa, yeni eklenen telefonlar için yalnızca imza yenilenebilir

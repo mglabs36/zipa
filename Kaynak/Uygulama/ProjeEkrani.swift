@@ -100,6 +100,9 @@ struct ProjeEkrani: View {
             } else if let ipa {
                 ShareLink(item: ipa) { Label("IPA'yı paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                 genis("Derle", "hammer.fill", derle).buttonStyle(.bordered).disabled(!hazir)
+            } else if let g = derleyici.gunlukDosyasi {
+                genis("Derle", "hammer.fill", derle).buttonStyle(.borderedProminent).disabled(!hazir)
+                ShareLink(item: g) { Label("Günlüğü paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
             } else { genis(calisiyor ? "Derleniyor" : "Derle", "hammer.fill", derle).buttonStyle(.borderedProminent).disabled(!hazir) }
         }
         .fontWeight(.semibold).controlSize(.large).lineLimit(1).minimumScaleFactor(0.8).padding().background(.bar)
