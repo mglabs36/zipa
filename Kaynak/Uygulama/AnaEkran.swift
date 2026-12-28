@@ -19,7 +19,7 @@ struct AnaEkran: View {
             TelefonlarSekmesi(imza: imza).tabItem { Label("Telefonlar", systemImage: "iphone") }.tag(2)
             AyarlarEkrani(imza: imza, mac: .ortak, guncelleme: guncelleme).tabItem { Label("Ayarlar", systemImage: "gearshape.fill") }.badge((guncelleme.yeni == nil ? 0 : 1) + uyarilar.count).tag(3)
         }
-        .task(id: evre) { if evre == .active { await guncelleme.denetle(); await Sureler.bildirimleriKur() } }
+        .task(id: evre) { if evre == .active { await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil() } } }
         // Paylaş menüsünden ya da Dosyalar'dan gönderilen zip
         .onOpenURL { u in guard u.isFileURL else { return }; sekme = 0; Task { await depo.ekleVeAc(u, sil: u.path.contains("/Inbox/")) } }
     }

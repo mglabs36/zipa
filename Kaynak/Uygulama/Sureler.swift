@@ -8,10 +8,13 @@ enum Sureler {
     static var github: Date? { UserDefaults.standard.object(forKey: githubAnahtari) as? Date }
     static func appleBitis(_ d: Date) { UserDefaults.standard.set(d, forKey: appleAnahtari) }
     /// GitHub, anahtarın bitişini her yanıtın başlığında bildirir
-    static func githubBitis(_ s: String?) {
-        guard let s else { return }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
-        for b in ["yyyy-MM-dd HH:mm:ss Z", "yyyy-MM-dd HH:mm:ss zzz"] { f.dateFormat = b; if let d = f.date(from: s) { UserDefaults.standard.set(d, forKey: githubAnahtari); return } }
+    static func githubBitis(_ y: HTTPURLResponse?) {
+        guard let y else { return }
+        switch Bitis.github(baslik: y.value(forHTTPHeaderField: "github-authentication-token-expiration"), kod: y.statusCode, sunucu: y.url?.host) {
+        case .ayni: break
+        case .sil: UserDefaults.standard.removeObject(forKey: githubAnahtari)
+        case .yeni(let d): UserDefaults.standard.set(d, forKey: githubAnahtari)
+        }
     }
     static func gun(_ d: Date) -> Int { Calendar.current.dateComponents([.day], from: Date(), to: d).day ?? 0 }
 

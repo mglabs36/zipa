@@ -8,6 +8,7 @@ mapfile -t D < <($T/a d MiniSDK/kopru.m $T/k.o MiniSDK); clang -cc1 -Werror "${D
 mapfile -t B < <($T/a b $T/o.o $T/uyg MiniSDK); $LLD "${B[@]}"
 # zip açma, projeyi tanıma ve Objective-C bölümünü başlık klasörüyle derleme
 c++ -std=c++17 deneme/proje.cpp -o $T/p
+python3 -I deneme/bozuk.py $T/p
 (cd deneme && zip -qr $T/zar.zip zar) && mkdir $T/zar && $T/p $T/zar.zip $T/zar > $T/zar.json
 python3 - $T/zar.json <<'P'
 import json, sys
