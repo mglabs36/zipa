@@ -3,8 +3,19 @@
 # İlk aşama: derleyicinin yalnızca C++ bölümü. Swift ile yazılmış bölümler (makrolar, ek iyileştirmeler) kapalı.
 set -euo pipefail
 S="$1"; KOK="$PWD"; T="$PWD/insa"; mkdir -p "$T" "$KOK/motor/lib" "$KOK/motor/include"
-al() { [ -d "$T/$2" ] || { mkdir -p "$T/$2"; curl -fsSL --retry 5 "https://github.com/swiftlang/$1/archive/refs/tags/swift-$S-RELEASE.tar.gz" | tar -xz -C "$T/$2" --strip-components 1; }; }
-al llvm-project llvm-project; al swift swift; al swift-cmark cmark
+# al <depo> <klasör> <desenler…>: yalnızca gereken klasörleri indirir, kesilirse yeniden dener
+al() {
+  local D="$T/$2" N; [ -f "$D/.tamam" ] && return 0
+  for N in 1 2 3 4 5; do
+    if [ ! -d "$D/.git" ]; then git clone -q --depth 1 --filter=blob:none --no-checkout -b "swift-$S-RELEASE" "https://github.com/swiftlang/$1" "$D" || { sleep 20; continue; }; fi
+    if git -C "$D" sparse-checkout set --no-cone "${@:3}" && git -C "$D" checkout -q; then touch "$D/.tamam"; return 0; fi
+    sleep 20
+  done
+  echo "error: $1 indirilemedi"; return 1
+}
+al llvm-project llvm-project /llvm/ '!/llvm/test/' '!/llvm/unittests/' /clang/ '!/clang/test/' '!/clang/unittests/' /lld/ '!/lld/test/' /cmake/ /third-party/ /libunwind/include/ /libc/ '!/libc/test/'
+al swift swift '/*' '!/test/' '!/validation-test/' '!/benchmark/' '!/unittests/'
+al swift-cmark cmark '/*'
 ORTAK=(-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel "-DLLVM_ENABLE_PROJECTS=clang;lld" -DLLVM_TARGETS_TO_BUILD=AArch64
   -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF
   -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF
