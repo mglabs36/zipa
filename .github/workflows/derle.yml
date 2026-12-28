@@ -69,7 +69,7 @@ jobs:
           echo "VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
           gh release download "$MOTOR" -p motor.tar.gz && tar -xzf motor.tar.gz
           cp motor/LLVM-LISANS.txt MiniSDK/
-          brew install xcodegen && xcodegen generate
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Derle
         run: |
           if ! xcodebuild -project Zipa.xcodeproj -scheme Zipa -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath insa \

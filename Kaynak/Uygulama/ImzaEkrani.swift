@@ -22,7 +22,6 @@ struct ImzaEkrani: View {
                         LabeledContent("Key ID", value: h.anahtarNo)
                         if !mesaj.isEmpty { Text(mesaj).foregroundStyle(hata ? Color.red : .secondary) }
                     } header: { Text("Anahtar hazır") } footer: { Text("Anahtar yalnızca bu telefonun Keychain'inde duruyor.") }
-                    TelefonlarBolumu(hesap: h)
                     Section { NavigationLink("Telefonlar") { TelefonlarEkrani(hesap: h) } } footer: { Text("Ad Hoc uygulamalar yalnızca burada kayıtlı telefonlarda çalışır.") }
                     Section { Button("Anahtarı bu telefondan sil", role: .destructive) { depo.sil(); mesaj = "" } }
                 } else {
@@ -71,53 +70,6 @@ struct ImzaEkrani: View {
                 let ozet = try await AppleBaglantisi(h).denetle()
                 try depo.kaydet(h); p8 = ""; dosyaAdi = ""; goster(ozet, false)
             } catch { goster(error.localizedDescription, true) }
-        }
-    }
-}
-
-/// Apple hesabındaki telefonlar ve arkadaş telefonu ekleme.
-struct TelefonlarBolumu: View {
-    let hesap: ImzaHesabi
-    @State private var liste: [AppleBaglantisi.Telefon] = []
-    @State private var ad = ""
-    @State private var udid = ""
-    @State private var calisiyor = false
-    @State private var mesaj = ""
-    @State private var hata = false
-
-    var body: some View {
-        Section {
-            ForEach(liste) { t in
-                LabeledContent {
-                    Text(t.durum == "ENABLED" ? "…" + t.udid.suffix(4) : t.durum == "DISABLED" ? "Kapalı" : "Apple onayı bekleniyor")
-                } label: { Text(t.ad) }
-            }
-            if liste.isEmpty && calisiyor { ProgressView() }
-        } header: { Text("Telefonlar") } footer: { Text("Ad Hoc imzalı uygulamalar bu telefonlarda çalışır.") }
-        .task { await yenile() }
-
-        Section {
-            TextField("Ad (ör. Ahmet)", text: $ad).autocorrectionDisabled()
-            TextField("UDID", text: $udid).font(.system(.body, design: .monospaced)).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button(action: ekle) { HStack { Text("Telefonu ekle"); if calisiyor { Spacer(); ProgressView() } } }
-                .disabled(calisiyor || udid.isEmpty || ad.trimmingCharacters(in: .whitespaces).isEmpty)
-            if !mesaj.isEmpty { Text(mesaj).foregroundStyle(hata ? Color.red : .secondary) }
-        } header: { Text("Arkadaş telefonu ekle") } footer: { Text("Apple bir üyelik yılında en fazla 100 iPhone kaydettirir. Eklenen telefon o yıl içinde yer açmak için silinemez.") }
-    }
-
-    private func yenile() async {
-        calisiyor = true; defer { calisiyor = false }
-        do { liste = try await AppleBaglantisi(hesap).telefonListesi() } catch is CancellationError {} catch { mesaj = error.localizedDescription; hata = true }
-    }
-    private func ekle() {
-        guard let u = AppleBaglantisi.udidDuzelt(udid) else { mesaj = "UDID eksik ya da hatalı. 00000000-0000000000000000 biçiminde olmalı."; hata = true; return }
-        let a = ad.trimmingCharacters(in: .whitespaces)
-        calisiyor = true; mesaj = ""
-        Task {
-            do {
-                mesaj = try await AppleBaglantisi(hesap).telefonEkle(ad: a, udid: u); hata = false; ad = ""; udid = ""
-                await yenile()
-            } catch { mesaj = error.localizedDescription; hata = true; calisiyor = false }
         }
     }
 }
