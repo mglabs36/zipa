@@ -169,10 +169,17 @@ final class YerelSunucu {
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
         for (par, kapi) in [(NWParameters(tls: nil, tcp: .init()), Self.httpKapi), (NWParameters(tls: tls, tcp: .init()), Self.httpsKapi)] {
             par.allowLocalEndpointReuse = true
-            let d = try NWListener(using: par, on: NWEndpoint.Port(rawValue: kapi)!)
-            d.newConnectionHandler = { [weak self] c in self?.baglan(c, https: kapi == Self.httpsKapi) }
-            dinleyiciler.append(d)
-            if let h = await ac(d) { await kapat(); throw SunucuKimligi.Hata("Kurulum sunucusu açılamadı: \(h)") }
+            var h: String?
+            // önceki sunucu kapıyı bırakana kadar kısa aralıklarla yeniden dener
+            for deneme in 0..<25 {
+                if deneme > 0 { try await Task.sleep(nanoseconds: 200_000_000) }
+                let d = try NWListener(using: par, on: NWEndpoint.Port(rawValue: kapi)!)
+                d.newConnectionHandler = { [weak self] c in self?.baglan(c, https: kapi == Self.httpsKapi) }
+                h = await ac(d)
+                if h == nil { dinleyiciler.append(d); break }
+                d.cancel()
+            }
+            if let h { await kapat(); throw SunucuKimligi.Hata("Kurulum sunucusu açılamadı: \(h)") }
         }
         if let h = await kendiniDene() { await kapat(); throw SunucuKimligi.Hata("Kurulum sunucusu yanıt vermiyor: \(h)") }
     }
@@ -184,11 +191,11 @@ final class YerelSunucu {
     }
     private func ac(_ d: NWListener) async -> String? {
         await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            let t = Tek(c)
+            let t = Tek(c); var acildi = false // yalnızca sira üzerinde değişir
             d.stateUpdateHandler = { [weak self] s in
                 switch s {
-                case .ready: t.bitir(nil)
-                case .failed(let e): t.bitir(e.localizedDescription); self?.hataOldu?("Kurulum sunucusu kapandı: \(e.localizedDescription)")
+                case .ready: acildi = true; t.bitir(nil)
+                case .failed(let e): t.bitir(e.localizedDescription); if acildi { self?.hataOldu?("Kurulum sunucusu kapandı: \(e.localizedDescription)") }
                 default: break
                 }
             }
