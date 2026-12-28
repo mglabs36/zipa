@@ -163,8 +163,10 @@ struct DenemeEkrani: View {
     static let kimlik = "deneme"
     @ObservedObject var imza: ImzaDeposu
     @StateObject private var derleyici = Derleyici()
-    @State private var dil = Dil.swift
-    @State private var kodlar = Dictionary(uniqueKeysWithValues: Dil.allCases.map { ($0, $0.ornek) })
+    @ObservedObject private var kod = DenemeKodu.ortak
+    @State private var ornekMi = false
+    @Environment(\.scenePhase) private var evre
+    @AppStorage("denemeDili") private var dil = Dil.swift
     @AppStorage("ad") private var ad = "İlk Uygulamam"
     @AppStorage("kimlik") private var kimlik = "com.mglabs.zipa.deneme"
 
@@ -184,13 +186,21 @@ struct DenemeEkrani: View {
             .padding([.horizontal, .bottom])
             Picker("Dil", selection: $dil) { ForEach(Dil.allCases) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented).padding(.horizontal)
-            KodAlani(metin: Binding(get: { kodlar[dil] ?? "" }, set: { kodlar[dil] = $0 })).ignoresSafeArea(.container, edges: .horizontal)
+            if !kod.hata.isEmpty { Text(kod.hata).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
+            KodAlani(metin: Binding(get: { kod.kodlar[dil] ?? "" }, set: { kod.degistir(dil, $0) })).ignoresSafeArea(.container, edges: .horizontal)
             SonucAlani(derleyici: derleyici, imza: imza, ad: ad, hazir: hazir) {
-                derleyici.basla(.kod(kodlar[dil] ?? "", dil), ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik)
+                kod.kaydet()
+                derleyici.basla(.kod(kod.kodlar[dil] ?? "", dil), ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik)
             }
         }
         .navigationTitle("Deneme kodu")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Örneğe dön") { ornekMi = true }.disabled(!kod.ornektenFarkli(dil)) } }
+        .confirmationDialog("Yazdığın \(dil.rawValue) kodu silinsin mi?", isPresented: $ornekMi, titleVisibility: .visible) {
+            Button("Sil ve örneğe dön", role: .destructive) { kod.ornegeDon(dil) }
+        } message: { Text("Yerine örnek kod gelir. Bu geri alınamaz.") }
+        .onChange(of: evre) { e in if e != .active { kod.kaydet() } }
+        .onDisappear { kod.kaydet() }
     }
 }
 
