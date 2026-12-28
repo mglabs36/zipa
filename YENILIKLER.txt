@@ -1,1 +1,1 @@
-Ad Hoc imza geldi: Apple anahtarını (.p8) bir kez gir, IPA telefonda kendi sertifikanla imzalansın.
+Telefonlar bölümü geldi: arkadaşının adını ve UDID'sini yaz, Apple hesabına Zipa eklesin.

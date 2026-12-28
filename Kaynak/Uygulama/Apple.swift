@@ -121,6 +121,35 @@ struct AppleBaglantisi {
         return t
     }
 
+    struct Telefon: Identifiable, Equatable { let id: String; let ad: String; let udid: String; let durum: String }
+
+    static func udidDuzelt(_ s: String) -> String? {
+        let u = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if u.range(of: #"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}$"#, options: .regularExpression) != nil { return u.uppercased() }
+        if u.range(of: #"^[0-9A-Fa-f]{40}$"#, options: .regularExpression) != nil { return u.lowercased() }
+        return nil
+    }
+    func telefonListesi() async throws -> [Telefon] {
+        try await istek("GET", "devices", sorgu: ["limit": "200"]).filter { $0.ozellik["platform"] as? String == "IOS" }.map {
+            Telefon(id: $0.id, ad: $0.ozellik["name"] as? String ?? "iPhone", udid: $0.ozellik["udid"] as? String ?? "", durum: $0.ozellik["status"] as? String ?? "")
+        }.sorted { $0.ad.localizedCompare($1.ad) == .orderedAscending }
+    }
+    /// Telefonu Apple hesabına kaydeder ve eski profilleri geçersiz sayar; sonraki imzada yeni telefon da profile girer.
+    func telefonEkle(ad: String, udid: String) async throws -> String {
+        let sonuc: String
+        if let t = try await telefonListesi().first(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame }) {
+            guard t.durum == "DISABLED" else { throw Hata.mesaj("Bu telefon zaten kayıtlı: \(t.ad)") }
+            _ = try await istek("PATCH", "devices/" + t.id, veri: ["type": "devices", "id": t.id, "attributes": ["status": "ENABLED"]])
+            sonuc = "\(t.ad) yeniden etkinleştirildi."
+        } else {
+            _ = try await istek("POST", "devices", veri: ["type": "devices", "attributes": ["name": ad, "platform": "IOS", "udid": udid]])
+            sonuc = "\(ad) eklendi."
+        }
+        let fm = FileManager.default
+        for d in (try? fm.contentsOfDirectory(at: Self.klasor, includingPropertiesForKeys: nil)) ?? [] where d.pathExtension == "json" { try? fm.removeItem(at: d) }
+        return sonuc + " Onda da çalışması için uygulamayı yeniden derle."
+    }
+
     /// Kaydetmeden önce anahtarın gerçekten çalıştığını gösterir.
     func denetle() async throws -> String {
         let s = try await sertifika(), t = try await telefonlar()
