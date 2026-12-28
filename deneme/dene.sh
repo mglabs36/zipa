@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."; T=$(mktemp -d); LLD=$(ls -d /usr/lib/llvm-*/bin/ld64.lld 2>/dev/null | tail -1 || command -v ld64.lld)
 c++ -std=c++17 deneme/ayarlar.cpp -o $T/a
-mapfile -t D < <($T/a d MiniSDK/ornek.m $T/o.o MiniSDK); clang -cc1 "${D[@]}"
+mapfile -t D < <($T/a d MiniSDK/ornek.m $T/o.o MiniSDK); clang -cc1 -Werror "${D[@]}"
+mapfile -t D < <($T/a d MiniSDK/kopru.m $T/k.o MiniSDK); clang -cc1 -Werror "${D[@]}"
 mapfile -t B < <($T/a b $T/o.o $T/uyg MiniSDK); $LLD "${B[@]}"
 # zip açma, projeyi tanıma ve Objective-C bölümünü başlık klasörüyle derleme
 c++ -std=c++17 deneme/proje.cpp -o $T/p
@@ -14,5 +15,5 @@ d = json.load(open(sys.argv[1])); print(d)
 assert d["kimlik"] == "com.mglabs.zipa.zar" and d["ad"] == "Zar" and len(d["kaynaklar"]) == 4 and d["moduller"] == [] and d["notlar"] == []
 assert d["simgeDosyasi"].endswith("zar.png") and d["kopru"] == "Kaynak/Kopru.h" and d["basliklar"] == ["Kaynak", "Kaynak/Hesap"]
 P
-mapfile -t D < <($T/a d deneme/zar/Kaynak/Hesap/Istatistik.m $T/i.o MiniSDK deneme/zar/Kaynak/Hesap); clang -cc1 "${D[@]}"
+mapfile -t D < <($T/a d deneme/zar/Kaynak/Hesap/Istatistik.m $T/i.o MiniSDK deneme/zar/Kaynak/Hesap); clang -cc1 -Werror "${D[@]}"
 file $T/uyg; ls -l $T/uyg; echo $T

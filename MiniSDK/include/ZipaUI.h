@@ -17,9 +17,9 @@ typedef struct { CGPoint origin; CGSize size; } CGRect;
 typedef struct _NSZone NSZone;
 static inline CGRect CGRectMake(CGFloat x, CGFloat y, CGFloat w, CGFloat h) { CGRect r = {{x, y}, {w, h}}; return r; }
 
+#pragma clang assume_nonnull begin
 @protocol NSObject
 @end
-#pragma clang assume_nonnull begin
 __attribute__((objc_root_class)) @interface NSObject <NSObject>
 + (instancetype)alloc;
 + (instancetype)new;
@@ -28,7 +28,6 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 - (Class)class;
 - (BOOL)isKindOfClass:(Class)c;
 @end
-#pragma clang assume_nonnull end
 
 @interface NSString : NSObject
 @property (readonly) NSUInteger length;
@@ -45,11 +44,11 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 @end
 @interface NSArray : NSObject
 @property (readonly) NSUInteger count;
-+ (instancetype)arrayWithObjects:(const id [])o count:(NSUInteger)n;
++ (instancetype)arrayWithObjects:(const id _Nonnull [_Nonnull])o count:(NSUInteger)n;
 - (id)objectAtIndexedSubscript:(NSUInteger)i;
 @end
 @interface NSDictionary : NSObject
-+ (instancetype)dictionaryWithObjects:(const id [])o forKeys:(const id [])k count:(NSUInteger)n;
++ (instancetype)dictionaryWithObjects:(const id _Nonnull [_Nonnull])o forKeys:(const id _Nonnull [_Nonnull])k count:(NSUInteger)n;
 - (id)objectForKeyedSubscript:(id)k;
 @end
 extern void NSLog(NSString *bicim, ...);
@@ -126,9 +125,10 @@ enum { UIButtonTypeCustom = 0, UIButtonTypeSystem = 1 };
 @end
 @protocol UIApplicationDelegate <NSObject>
 @optional
-- (BOOL)application:(UIApplication *)u didFinishLaunchingWithOptions:(NSDictionary *)s;
+- (BOOL)application:(UIApplication *)u didFinishLaunchingWithOptions:(NSDictionary *_Nullable)s;
 @end
 @interface UIApplication : UIResponder
 + (UIApplication *)sharedApplication;
 @end
-extern int UIApplicationMain(int argc, char *argv[], NSString *ana, NSString *temsilci);
+extern int UIApplicationMain(int argc, char *_Nullable argv[_Nullable], NSString *_Nullable ana, NSString *temsilci);
+#pragma clang assume_nonnull end
