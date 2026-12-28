@@ -18,7 +18,21 @@ struct Proje: Identifiable {
     var guncelleme: Bool { get { bilgi["guncelleme"] as? String != "kapali" } set { bilgi["guncelleme"] = newValue ? "acik" : "kapali" } }
 
     var tur: String { yazi("tur") }
-    var surum: String { yazi("surum") }
+    /// Zipa'da seçilen sürüm. Her yayından sonra kendiliğinden artar.
+    var surum: String { get { bilgi["secilenSurum"] as? String ?? yazi("surum") } set { bilgi["secilenSurum"] = newValue } }
+    static func surumGecerli(_ s: String) -> Bool { s.range(of: #"^\d{1,6}(\.\d{1,6}){0,2}$"#, options: .regularExpression) != nil }
+    /// 1.0 → 1.0.1, 2.3.9 → 2.3.10
+    static func sonraki(_ s: String) -> String {
+        var p = s.split(separator: ".").compactMap { Int($0) }
+        while p.count < 2 { p.append(0) }
+        if p.count == 2 { p.append(1) } else { p[2] += 1 }
+        return p.map(String.init).joined(separator: ".")
+    }
+    /// GitHub'dan alındıysa depo ve dal
+    var depo: GitHubKaynagi? {
+        guard let d = bilgi["kaynakDepo"] as? [String: String], let a = d["depo"], let b = d["dal"] else { return nil }
+        return GitHubKaynagi(depo: a, dal: b)
+    }
     var enDusuk: String { ProjeBilgi.enDusuk(yazi("enDusuk")) }
     var modul: String { yazi("modul") }
     var swift: String { String(yazi("swift").prefix(1)) }
@@ -48,6 +62,9 @@ struct Sorun: LocalizedError { let errorDescription: String?; init(_ m: String) 
 final class ProjeDeposu: ObservableObject {
     @Published private(set) var projeler: [Proje] = []
     @Published private(set) var aciliyor = false
+    @Published var hata = ""
+    /// Dışarıdan ya da GitHub'dan gelen proje açılınca ekranı buna gider
+    @Published var acilacak: String?
     nonisolated private static var kok: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Projeler", isDirectory: true) }
 
     init() { yenile() }
@@ -64,10 +81,21 @@ final class ProjeDeposu: ObservableObject {
         try? Self.yaz(p)
         if let i = projeler.firstIndex(where: { $0.id == p.id }) { projeler[i] = p }
     }
-    func sil(_ p: Proje) { try? FileManager.default.removeItem(at: p.klasor); yenile() }
+    func sil(_ p: Proje) { try? FileManager.default.removeItem(at: p.klasor); Derleyici.unut(p.id); yenile() }
+
+    func gitHubdanAl(_ k: GitHubKaynagi, _ m: MacHesabi) async {
+        hata = ""; aciliyor = true
+        do { let u = try await MacBaglantisi(m).zipIndir(k); await ekleVeAc(u, kaynak: k, sil: true) } catch { aciliyor = false; hata = error.localizedDescription }
+    }
+    /// Sonucu ekrana taşıyan ekleme: hata listede görünür, başarılıysa proje açılır
+    func ekleVeAc(_ zip: URL, kaynak: GitHubKaynagi? = nil, sil: Bool = false) async {
+        hata = ""
+        do { acilacak = try await ekle(zip, kaynak: kaynak) } catch { hata = error.localizedDescription }
+        if sil { try? FileManager.default.removeItem(at: zip) }
+    }
 
     /// Zip'i açar, projeyi çevirir ve listeye ekler. Aynı proje yeniden gelirse kaynakları yenilenir, seçilen ad ve kimlik korunur.
-    func ekle(_ zip: URL) async throws -> String {
+    func ekle(_ zip: URL, kaynak nereden: GitHubKaynagi? = nil) async throws -> String {
         aciliyor = true; defer { aciliyor = false }
         let eskiler = projeler
         let id = try await Task.detached(priority: .userInitiated) { () throws -> String in
@@ -84,10 +112,16 @@ final class ProjeDeposu: ObservableObject {
                 guard let c, var b = (try? JSONSerialization.jsonObject(with: Data(bytes: c, count: strlen(c)))) as? [String: Any] else { throw Sorun("Proje okunamadı.") }
                 if let h = b["hata"] as? String { throw Sorun(h) }
                 let hedef = b["hedef"] as? String, kimlik = b["kimlik"] as? String
-                let ayni = eskiler.first { $0.bilgi["hedef"] as? String == hedef && $0.bilgi["kimlik"] as? String == kimlik }
+                if let n = nereden {
+                    b["kaynakDepo"] = ["depo": n.depo, "dal": n.dal]
+                    if b["tur"] as? String == "Kaynak klasörü" { b["ad"] = n.ad } // zip'in klasör adı her seferinde değişir
+                }
+                let ayni = eskiler.first { $0.bilgi["hedef"] as? String == hedef && $0.bilgi["kimlik"] as? String == kimlik } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
                 if let e = ayni { for k in ["secilenAd", "secilenKimlik", "imzali", "guncelleme"] { b[k] = e.bilgi[k] } }
+                // Yeni kodun sürümü daha ilerideyse o kullanılır
+                if let s = ayni?.bilgi["secilenSurum"] as? String, s.compare(b["surum"] as? String ?? "0", options: .numeric) == .orderedDescending { b["secilenSurum"] = s }
                 try Self.yaz(Proje(klasor: yeni, bilgi: b))
-                if let e = ayni { try? fm.removeItem(at: e.klasor) }
+                if let e = ayni { try? fm.removeItem(at: e.klasor); Task { @MainActor in Derleyici.unut(e.id) } }
                 return yeni.lastPathComponent
             } catch { try? fm.removeItem(at: yeni); throw error }
         }.value

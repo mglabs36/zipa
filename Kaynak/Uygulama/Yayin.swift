@@ -11,6 +11,7 @@ struct Yayin: Codable, Identifiable, Equatable {
 /// Bitmiş uygulamayı yayınlama
 struct YayinlaEkrani: View {
     let uygulama: KurulacakUygulama, hesap: MacHesabi
+    let bitti: (Yayin) -> Void
     @Environment(\.dismiss) private var kapat
     @State private var not = ""
     @State private var ilerleme: Double?
@@ -58,7 +59,7 @@ struct YayinlaEkrani: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         ilerleme = 0; hata = ""
         Task {
-            do { sonuc = try await MacBaglantisi(hesap).yayinla(uygulama, not: not.trimmingCharacters(in: .whitespacesAndNewlines)) { i in ilerleme = i } } catch { hata = error.localizedDescription }
+            do { sonuc = try await MacBaglantisi(hesap).yayinla(uygulama, not: not.trimmingCharacters(in: .whitespacesAndNewlines)) { i in ilerleme = i }; if let s = sonuc { bitti(s) } } catch { hata = error.localizedDescription }
             ilerleme = nil
         }
     }

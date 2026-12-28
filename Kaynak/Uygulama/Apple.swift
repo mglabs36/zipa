@@ -67,6 +67,12 @@ struct AppleBaglantisi {
     private struct Kayit: Codable { var takim: String; var bitis: Date; var sertifikaNo: String }
     struct Nesne { let id: String; let ozellik: [String: Any] }
 
+    /// Telefondaki profillerin en erken biteni
+    static func enErkenBitis() -> Date? {
+        ((try? FileManager.default.contentsOfDirectory(at: klasor, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
+            .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONDecoder().decode(Kayit.self, from: $0) }?.bitis }.min()
+    }
+
     // MARK: istekler
     private func jeton() throws -> String {
         func b(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
@@ -149,6 +155,7 @@ struct AppleBaglantisi {
     /// Kaydetmeden önce anahtarın gerçekten çalıştığını gösterir.
     func denetle() async throws -> String {
         let s = try await sertifika(), t = try await telefonlar()
+        Sureler.appleBitis(s.bitis)
         return "Sertifika \(s.bitis.formatted(date: .long, time: .omitted)) tarihine kadar geçerli, \(t.count) telefon kayıtlı."
     }
 

@@ -76,13 +76,15 @@ final class Derleyici: ObservableObject {
             if let ipa = s.ipa {
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
                 gunluk = s.gunluk + "\(ipa.lastPathComponent) hazır\n\(sure) saniye, \(boy / 1024) KB, \(imza == nil ? "imzasız" : "Ad Hoc imzalı")"
-                if imza != nil {
-                    var u = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: kimlik, yayin: Int(Date().timeIntervalSince1970))
-                    if case .proje(let p) = is_ { u.surum = p.surum; u.simge = p.simge }
-                    kurulacak = u
+                let yayin = Int(Date().timeIntervalSince1970)
+                var kalici = ipa, surum = "1.0", simge: URL?
+                if case .proje(let p) = is_ {
+                    surum = p.surum; simge = p.simge
+                    kalici = (try? sakla(ipa, p, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, imzali: imza != nil, yazi: gunluk)) ?? ipa
                 }
+                if imza != nil { kurulacak = KurulacakUygulama(ipa: kalici, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, simge: simge) }
                 ilerleme = 1
-                durum = .bitti(ipa)
+                durum = .bitti(kalici)
             } else {
                 gunluk = s.gunluk.isEmpty ? "Bilinmeyen hata" : s.gunluk
                 durum = .hata
@@ -93,7 +95,32 @@ final class Derleyici: ObservableObject {
     // MARK: Mac'te derleme
     /// Mac dakikalarca sürebildiği için proje ekranından çıkıp dönünce aynı iş görünmeye devam eder.
     private static var acik: [String: Derleyici] = [:]
-    static func icin(_ p: Proje) -> Derleyici { if let d = acik[p.id] { return d }; let d = Derleyici(); acik[p.id] = d; return d }
+    static func icin(_ p: Proje) -> Derleyici { if let d = acik[p.id] { return d }; let d = Derleyici(); acik[p.id] = d; d.geriYukle(p); return d }
+
+    // MARK: son derlemeyi saklama
+    private struct Kayit: Codable { var dosya: String, ad: String, kimlik: String, surum: String, yayin: Int, imzali: Bool, yazi: String }
+    nonisolated private static func yer(_ id: String) -> URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("derlemeler", isDirectory: true).appendingPathComponent(id, isDirectory: true) }
+    /// Hazır IPA'yı kalıcı yere taşır; Zipa kapansa da kurulabilir ve yayınlanabilir.
+    private func sakla(_ ipa: URL, _ p: Proje, ad: String, kimlik: String, surum: String, yayin: Int, imzali: Bool, yazi: String) throws -> URL {
+        var k = Self.yer(p.id); let fm = FileManager.default
+        try? fm.removeItem(at: k); try fm.createDirectory(at: k, withIntermediateDirectories: true)
+        var r = URLResourceValues(); r.isExcludedFromBackup = true; try? k.setResourceValues(r)
+        let u = k.appendingPathComponent(ipa.lastPathComponent); try fm.moveItem(at: ipa, to: u)
+        try JSONEncoder().encode(Kayit(dosya: ipa.lastPathComponent, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, imzali: imzali, yazi: yazi)).write(to: k.appendingPathComponent("kayit.json"))
+        return u
+    }
+    private func geriYukle(_ p: Proje) {
+        let k = Self.yer(p.id)
+        guard let v = try? Data(contentsOf: k.appendingPathComponent("kayit.json")), let r = try? JSONDecoder().decode(Kayit.self, from: v) else { return }
+        let u = k.appendingPathComponent(r.dosya); guard FileManager.default.fileExists(atPath: u.path) else { return }
+        if r.imzali { kurulacak = KurulacakUygulama(ipa: u, ad: r.ad, kimlik: r.kimlik, surum: r.surum, yayin: r.yayin, simge: p.simge) }
+        gunluk = r.yazi; ilerleme = 1; durum = .bitti(u)
+    }
+    static func unut(_ id: String) {
+        acik[id] = nil
+        for u in [yer(id), macKlasoru.appendingPathComponent(id)] { try? FileManager.default.removeItem(at: u) }
+        for a in ["macimza|", "machazir|", "macisi|"] { UserDefaults.standard.removeObject(forKey: a + id) }
+    }
     private static func isAnahtari(_ id: String) -> String { "macisi|" + id }
     /// Zipa kapanmış olsa bile Mac'te süren iş
     static func bekleyen(_ p: Proje) -> Int? { UserDefaults.standard.object(forKey: isAnahtari(p.id)) as? Int }
@@ -136,10 +163,11 @@ final class Derleyici: ObservableObject {
                 }
                 ilerleme = 0.88
                 let yayin = Int(Date().timeIntervalSince1970)
-                let (ipa, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap, yayin: yayin, adres: p.guncelleme ? "https://raw.githubusercontent.com/\(m.depo)/main/yayin/\(kimlik)/bilgi.json" : nil)
+                let (cikan, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap, yayin: yayin, yeniSurum: p.surum, adres: p.guncelleme ? "https://raw.githubusercontent.com/\(m.depo)/main/yayin/\(kimlik)/bilgi.json" : nil)
                 UserDefaults.standard.removeObject(forKey: yarim)
-                let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
-                gunluk = "\(ipa.lastPathComponent) hazır\n\(boy / 1024) KB, \(hesap == nil ? "imzasız" : "Ad Hoc imzalı")" + notlar
+                let boy = ((try? FileManager.default.attributesOfItem(atPath: cikan.path)[.size]) as? Int) ?? 0
+                gunluk = "\(cikan.lastPathComponent) hazır\n\(boy / 1024) KB, \(hesap == nil ? "imzasız" : "Ad Hoc imzalı")" + notlar
+                let ipa = try sakla(cikan, p, ad: ad, kimlik: gercek, surum: surum, yayin: yayin, imzali: hesap != nil, yazi: gunluk)
                 if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum, yayin: yayin, simge: p.simge) }
                 ilerleme = 1
                 durum = .bitti(ipa)
@@ -164,7 +192,7 @@ final class Derleyici: ObservableObject {
     }
 
     /// Mac'ten gelen uygulamayı içten dışa imzalar: kütüphaneler, eklentiler, en son uygulamanın kendisi.
-    private func imzala(_ klasor: URL, ad: String, hesap: ImzaHesabi?, yayin: Int, adres: String?) async throws -> (URL, String, String, String) {
+    private func imzala(_ klasor: URL, ad: String, hesap: ImzaHesabi?, yayin: Int, yeniSurum: String, adres: String?) async throws -> (URL, String, String, String) {
         let fm = FileManager.default, pl = klasor.appendingPathComponent("Payload")
         guard let app = try fm.contentsOfDirectory(at: pl, includingPropertiesForKeys: nil).first(where: { $0.pathExtension == "app" }) else { throw Sorun("Mac'ten gelen paket boş.") }
         func bilgi(_ u: URL) -> [String: Any] { (try? Data(contentsOf: u.appendingPathComponent("Info.plist"))).flatMap { (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? [String: Any] } ?? [:] }
@@ -172,7 +200,9 @@ final class Derleyici: ObservableObject {
         guard !ana.isEmpty else { throw Sorun("Mac'ten gelen paket eksik.") }
         // Uygulama kendi yayın numarasını buradan bilir, yeni yayını bu adresten öğrenir
         ana["ZipaYayin"] = yayin; ana["ZipaAdres"] = adres
-        try PropertyListSerialization.data(fromPropertyList: ana, format: .binary, options: 0).write(to: app.appendingPathComponent("Info.plist"))
+        if Proje.surumGecerli(yeniSurum) { ana["CFBundleShortVersionString"] = yeniSurum }
+        func plistYaz(_ b: [String: Any], _ u: URL) throws { try PropertyListSerialization.data(fromPropertyList: b, format: .binary, options: 0).write(to: u.appendingPathComponent("Info.plist")) }
+        try plistYaz(ana, app)
         let surum = ana["CFBundleShortVersionString"] as? String ?? "1.0", kimlik = ana["CFBundleIdentifier"] as? String ?? ""
         let izinler = (try? Data(contentsOf: klasor.appendingPathComponent("izinler.json"))).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: [String: Any]] } ?? [:]
         var tarif: [[String: Any]] = [], paket: ImzaPaketi?, eksik: Set<String> = []
@@ -185,13 +215,17 @@ final class Derleyici: ObservableObject {
             parcalar.sort { $0.yer.split(separator: "/").count > $1.yer.split(separator: "/").count }
             parcalar.append(("", app, true))
             for p in parcalar {
-                let b = bilgi(p.u), k = b["CFBundleIdentifier"] as? String ?? p.u.deletingPathExtension().lastPathComponent
+                var b = bilgi(p.u); let k = b["CFBundleIdentifier"] as? String ?? p.u.deletingPathExtension().lastPathComponent
                 var t: [String: Any] = ["yer": p.yer, "kimlik": k, "ana": p.ana, "program": p.u.pathExtension == "dylib" ? "" : b["CFBundleExecutable"] as? String ?? p.u.deletingPathExtension().lastPathComponent]
                 if p.ana {
                     gunluk = "İmza hazırlanıyor…\n\(k)"
                     let istenen = izinler[p.yer] ?? [:]
                     let i = try await AppleBaglantisi(hesap).imzaHazirla(kimlik: k, ad: p.yer.isEmpty ? ad : ad + " " + p.u.deletingPathExtension().lastPathComponent, gruplar: istenen["com.apple.security.application-groups"] as? [String] ?? [])
                     let y = Yetkiler.sec(istenen: istenen, profil: Yetkiler.profildeki(try Data(contentsOf: i.profil)), takim: i.takim)
+                    // Widget sürümü uygulamanınkiyle aynı olmalı; takım öneki isteyen değerler ancak burada bilinir
+                    b["CFBundleShortVersionString"] = surum
+                    for (a, v) in b { if let s = v as? String, s.contains("$(AppIdentifierPrefix)") { b[a] = s.replacingOccurrences(of: "$(AppIdentifierPrefix)", with: i.takim + ".") } }
+                    try plistYaz(b, p.u)
                     t["yetkiler"] = y.olan; t["profil"] = i.profil.path; eksik.formUnion(y.eksik); paket = i
                 }
                 tarif.append(t)
@@ -227,7 +261,7 @@ final class Derleyici: ObservableObject {
                 let yol = { (y: String) in p.kok.appendingPathComponent(y).standardizedFileURL.path }
                 kaynaklar = p.kaynaklar.map(yol); basliklar = p.basliklar.map(yol); kopru = p.kopru.map(yol) ?? ""
                 modul = p.modul; enDusuk = p.enDusuk; surum = p.swift; silinecek = p.kok.path + "/"
-                bilgi = ProjeBilgi.olustur(p.bilgi, kok: p.kok, ad: ad, kimlik: kimlik); dosyalar = p.dosyalar.mapValues(yol)
+                var pb = p.bilgi; pb["surum"] = p.surum; bilgi = ProjeBilgi.olustur(pb, kok: p.kok, ad: ad, kimlik: kimlik); dosyalar = p.dosyalar.mapValues(yol)
                 if let s = p.simge { dosyalar.merge(Simge.uret(s, klasor: k, plist: &bilgi)) { $1 } }
             }
 

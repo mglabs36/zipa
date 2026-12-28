@@ -1,1 +1,1 @@
-Derleme hata verirse Günlüğü paylaş düğmesi çıkıyor. Hatalar ve Xcode günlüğünün tamamı tek metin dosyasında.
+GitHub'dan zip indirmeden proje al, zip'i paylaş menüsünden Zipa'ya gönder. Derlenen uygulama artık kaybolmuyor, sürüm her yayında artıyor, süreler bitmeden haber veriliyor. Hata olursa Günlüğü paylaş.

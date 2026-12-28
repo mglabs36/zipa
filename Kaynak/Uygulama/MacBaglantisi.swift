@@ -53,6 +53,7 @@ struct MacBaglantisi: Sendable {
         if let govde { r.httpBody = govde; r.setValue(tur, forHTTPHeaderField: "Content-Type") }
         let (d, y) = try await URLSession.shared.data(for: r, delegate: Yonlendirme(gitti))
         let kod = (y as? HTTPURLResponse)?.statusCode ?? 0
+        Sureler.githubBitis((y as? HTTPURLResponse)?.value(forHTTPHeaderField: "github-authentication-token-expiration"))
         switch kod {
         case 200..<300: return (d, kod)
         case 401: throw Sorun("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
@@ -63,6 +64,10 @@ struct MacBaglantisi: Sendable {
     }
     private struct YokHatasi: LocalizedError { let depo: String; var errorDescription: String? { "GitHub \(depo) deposunda bunu bulamadı (404). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı." } }
     private struct GeciciHata: LocalizedError { let kod: Int; var errorDescription: String? { "GitHub yanıt vermedi (\(kod))." } }
+    /// Başka depolardan okuma (zipa-derle dışı)
+    func al(_ adres: String) async throws -> Data {
+        do { return try await istek("GET", adres).0 } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
+    }
     private func json(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
     private func veri(_ s: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: s) }
     private func isOku(_ d: Data) throws -> Is {

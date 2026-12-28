@@ -2,6 +2,7 @@
 # Telefon → kilit → Mac derlemesi → kilit → telefonun imzası → Apple codesign denetimi
 set -euo pipefail
 W="$RUNNER_TEMP/d"; mkdir -p "$W/p/kaynak"; cp -R deneme/saat "$W/p/kaynak/"
+printf '%s\n' 'echo "let hazirlik = \"once-$ZIPA_SURUM\"" > Ortak/Olusan.swift' > "$W/p/kaynak/saat/zipa-once.sh"; echo 'echo sonra > "$APP/ek.txt"' > "$W/p/kaynak/saat/zipa-sonra.sh"
 c++ -std=c++17 -O1 -w deneme/proje.cpp -o "$W/proje"; "$W/proje" "$W/p/kaynak" > "$W/z.json"
 python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));d.update(secilenAd="Benim Saatim",secilenKimlik="com.mglabs.zipa.saatim");json.dump(d,open(sys.argv[2],"w"))' "$W/z.json" "$W/p/zipa.json"
 (cd "$W" && zip -qr proje.zip p)
@@ -11,6 +12,7 @@ export ZIPA_ANAHTAR; ZIPA_ANAHTAR=$("$W/kilit" anahtar)
 time bash mac/derle.sh "$W/b" "$W/cikti"
 mkdir "$W/acik"; unzip -q "$W/cikti/sonuc.zip" -d "$W/acik"; cat "$W/acik/izinler.json"; echo; A=$(ls -d "$W/acik/Payload/"*.app)
 plutil -p "$A/Info.plist" | grep -E 'BundleIdentifier|DisplayName'; plutil -p "$A/PlugIns/"*.appex/Info.plist | grep BundleIdentifier
+test "$(cat "$A/ek.txt")" = sonra; grep -q "let hazirlik = .once-1.0" "$W/cikti/is/kaynak/saat/Ortak/Olusan.swift"; echo "hazırlık adımları çalıştı"
 grep -q ZipaAdres "$A/Saat" && echo "güncelleme bildirimi uygulamada"
 # imza kütüphaneleri de kapsasın
 F="$A/Frameworks/Ek.framework"; mkdir -p "$F"; echo 'int ek(void){return 1;}' | xcrun -sdk iphoneos clang -target arm64-apple-ios17.0 -dynamiclib -x c - -o "$F/Ek" -install_name @rpath/Ek.framework/Ek; cp "$F/Ek" "$A/Frameworks/libek.dylib"
