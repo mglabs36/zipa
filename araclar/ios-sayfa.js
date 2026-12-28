@@ -25,4 +25,7 @@ fs.writeFileSync('sayfa/index.html', `<!DOCTYPE html><html lang="tr"><head><meta
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:17px/1.5 -apple-system,system-ui,sans-serif;background:#eceef1;color:#1c232c}main{max-width:340px;padding:32px 24px;text-align:center}img{width:96px;height:96px;border-radius:22px}h1{font-size:24px;margin:16px 0 0}p{color:#5b6470;margin:6px 0}a{display:block;margin:24px 0;padding:16px;border-radius:16px;background:#e26817;color:#fff;font-weight:600;text-decoration:none}small{color:#5b6470}@media(prefers-color-scheme:dark){body{background:#131518;color:#f0f2f5}p,small{color:#a5adb8}}</style></head>
 <body><main><img src="logo.png" alt=""><h1>Zipa</h1><p>Sürüm ${V}</p><a href="${link}">Yükle</a><small>iPhone'da Safari ile aç. Yalnız kayıtlı telefonlara kurulur. Yükle'ye bastıktan sonra ana ekrana dön, kurulum orada görünür.</small></main></body></html>
 `);
+// Zipa'dan yayınlanan uygulamaların kurulum sayfası: .../kur/#com.ornek.uygulama
+fs.mkdirSync('sayfa/kur', { recursive: true });
+fs.writeFileSync('sayfa/kur/index.html', fs.readFileSync('araclar/kur.html', 'utf8').replaceAll('__DEPO__', `${own}/zipa-derle`));
 console.log('Kurulum sayfası:', site + '/');

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Uygulamayı kur</title>
+<style>
+:root{--zemin:#f3f1fa;--yazi:#1d1440;--soluk:#625a85;--dis:#ff8f3c;--dugme:#4a34a8}
+@media(prefers-color-scheme:dark){:root{--zemin:#160e38;--yazi:#f4f1ff;--soluk:#b3a9dc;--dis:#ffb45c;--dugme:#6d53e0}}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--zemin);color:var(--yazi);font:17px/1.5 -apple-system,system-ui,sans-serif}
+.fermuar{height:26px;background:repeating-linear-gradient(90deg,var(--dis) 0 9px,transparent 9px 18px) 0 0/100% 12px no-repeat,repeating-linear-gradient(90deg,transparent 0 9px,var(--dis) 9px 18px) 0 14px/100% 12px no-repeat}
+main{max-width:430px;margin:0 auto;padding:44px 24px}
+#simge{width:88px;height:88px;border-radius:20px;display:block;margin-bottom:18px}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
+.soluk{color:var(--soluk);margin:6px 0 0}#not{white-space:pre-wrap;margin:22px 0 0}
+a.kur{display:block;margin:28px 0;padding:17px;border-radius:14px;background:var(--dugme);color:#fff;font-weight:650;text-align:center;text-decoration:none}
+a.kur:focus-visible{outline:3px solid var(--dis);outline-offset:3px}ol{padding-left:22px;margin:0;color:var(--soluk)}li{margin:8px 0}[hidden]{display:none!important}
+</style></head><body><div class="fermuar" aria-hidden="true"></div>
+<main><img id="simge" alt="" hidden><h1 id="ad">Yükleniyor…</h1><p class="soluk" id="surum"></p><p id="not"></p>
+<a class="kur" id="kur" hidden>Kur</a>
+<ol id="adim" hidden><li>Kur'a bas, çıkan soruda Yükle'yi seç.</li><li>Ana ekrana dön, uygulama orada kurulur.</li><li>Uygulama zaten varsa üstüne kurulur, verilerin kalır.</li><li>Kurulmazsa telefonun kayıtlı değildir. UDID'ni uygulamayı gönderene ilet.</li></ol></main>
+<script>
+const e = (i) => document.getElementById(i), k = decodeURIComponent(location.hash.slice(1));
+const bitir = (ad, not) => { e('ad').textContent = ad; e('not').textContent = not; };
+(async () => {
+  if (!/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(k)) return bitir('Bağlantı eksik', 'Sana gönderilen bağlantının tamamını aç.');
+  try {
+    const y = await fetch(`https://raw.githubusercontent.com/__DEPO__/main/yayin/${k}/bilgi.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
+    if (y.status === 404) return bitir('Yayında değil', 'Bu uygulama artık bu bağlantıdan dağıtılmıyor.');
+    if (!y.ok) throw 0;
+    const b = await y.json(); document.title = b.ad; bitir(b.ad, b.not || '');
+    e('surum').textContent = `Sürüm ${b.surum}, ${new Date(b.yayin * 1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    if (/^[A-Za-z0-9+/=]+$/.test(b.simge || '')) { e('simge').src = 'data:image/png;base64,' + b.simge; e('simge').hidden = false; }
+    const telefon = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+    if (!telefon) { e('not').textContent += (b.not ? '\n\n' : '') + 'Kurmak için bu sayfayı iPhone\'unda Safari ile aç.'; return; }
+    if (!String(b.kur).startsWith('https://raw.githubusercontent.com/__DEPO__/')) throw 0;
+    e('kur').href = 'itms-services://?action=download-manifest&url=' + encodeURIComponent(b.kur); e('kur').hidden = e('adim').hidden = false;
+  } catch { bitir('Açılamadı', 'İnternet bağlantını kontrol edip sayfayı yenile.'); }
+})();
+</script></body></html>

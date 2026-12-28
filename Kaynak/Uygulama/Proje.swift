@@ -15,6 +15,8 @@ struct Proje: Identifiable {
     var kimlik: String { get { bilgi["secilenKimlik"] as? String ?? yazi("kimlik") } set { bilgi["secilenKimlik"] = newValue } }
     var imzali: Bool { get { bilgi["imzali"] as? Bool ?? false } set { bilgi["imzali"] = newValue } }
 
+    var guncelleme: Bool { get { bilgi["guncelleme"] as? String != "kapali" } set { bilgi["guncelleme"] = newValue ? "acik" : "kapali" } }
+
     var tur: String { yazi("tur") }
     var surum: String { yazi("surum") }
     var enDusuk: String { ProjeBilgi.enDusuk(yazi("enDusuk")) }
@@ -83,7 +85,7 @@ final class ProjeDeposu: ObservableObject {
                 if let h = b["hata"] as? String { throw Sorun(h) }
                 let hedef = b["hedef"] as? String, kimlik = b["kimlik"] as? String
                 let ayni = eskiler.first { $0.bilgi["hedef"] as? String == hedef && $0.bilgi["kimlik"] as? String == kimlik }
-                if let e = ayni { for k in ["secilenAd", "secilenKimlik", "imzali"] { b[k] = e.bilgi[k] } }
+                if let e = ayni { for k in ["secilenAd", "secilenKimlik", "imzali", "guncelleme"] { b[k] = e.bilgi[k] } }
                 try Self.yaz(Proje(klasor: yeni, bilgi: b))
                 if let e = ayni { try? fm.removeItem(at: e.klasor) }
                 return yeni.lastPathComponent
@@ -98,6 +100,13 @@ final class ProjeDeposu: ObservableObject {
 /// Projenin büyük simgesinden iOS'un istediği boyları üretir. Xcode'un Assets.car dosyası gerekmez.
 enum Simge {
     static let boylar: [(String, CGFloat)] = [("AppIcon60x60@2x.png", 120), ("AppIcon60x60@3x.png", 180), ("AppIcon76x76@2x~ipad.png", 152)]
+    /// Yayın sayfasında görünen küçük simge
+    static func kucuk(_ kaynak: URL) -> Data? {
+        guard let r = UIImage(contentsOfFile: kaynak.path) else { return nil }
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+        let alan = CGRect(x: 0, y: 0, width: 176, height: 176)
+        return UIGraphicsImageRenderer(size: alan.size, format: f).pngData { _ in r.draw(in: alan) }
+    }
     static func uret(_ kaynak: URL, klasor: URL, plist: inout [String: Any]) -> [String: String] {
         guard let r = UIImage(contentsOfFile: kaynak.path) else { return [:] }
         var s: [String: String] = [:]

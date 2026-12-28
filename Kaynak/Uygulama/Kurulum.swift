@@ -196,40 +196,71 @@ private struct EkleOnayi: ViewModifier {
     }
 }
 
-/// Apple hesabında kayıtlı telefonlar
+/// Telefonlar sekmesi: arkadaşın UDID'si elle eklenir, yan yana olmak gerekmez.
+struct TelefonlarSekmesi: View {
+    @ObservedObject var imza: ImzaDeposu
+    @State private var imzaAcik = false
+    var body: some View {
+        NavigationStack {
+            if let h = imza.hesap { TelefonlarEkrani(hesap: h) } else {
+                List {
+                    Text("Telefon ekleyebilmek için önce Apple anahtarını gir.").foregroundStyle(.secondary)
+                    Button { imzaAcik = true } label: { Label("Apple anahtarını gir", systemImage: "key.fill") }
+                }
+                .navigationTitle("Telefonlar")
+            }
+        }
+        .sheet(isPresented: $imzaAcik) { ImzaEkrani(depo: imza) }
+    }
+}
+
 struct TelefonlarEkrani: View {
     let hesap: ImzaHesabi
     @State private var liste: [AppleBaglantisi.Telefon]?
-    @State private var udid = ""
+    @State private var girdi = ""
     @State private var eklenecek: GelenTelefon?
     @State private var mesaj = ""
     @State private var hata = false
     @State private var calisiyor = false
-    private var temiz: String { udid.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Mesajın tamamı yapıştırılsa da içindeki UDID bulunur
+    private var udid: String? { girdi.range(of: #"(?<![0-9A-Fa-f])([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})(?![0-9A-Fa-f])"#, options: .regularExpression).map { String(girdi[$0]) } }
+    static let tarif = """
+    Sana uygulama kurabilmem için iPhone'unun UDID numarası lazım.
+
+    1. iPhone'unu kabloyla bilgisayara bağla.
+    2. Mac'te Finder'ı, Windows'ta Apple Aygıtları ya da iTunes uygulamasını aç, iPhone'unu seç.
+    3. Telefon adının altındaki bilgiye (Windows'ta Seri Numarası yazısına) tıkla, UDID görünene kadar devam et.
+    4. UDID'ye sağ tıklayıp kopyala, bana gönder.
+    """
 
     var body: some View {
-        Form {
+        List {
             Section {
-                TextField("UDID", text: $udid).font(.system(.body, design: .monospaced)).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                Button { eklenecek = GelenTelefon(udid: temiz, model: "iPhone", surum: "", ad: "") } label: { HStack { Text("Telefonu ekle"); if calisiyor { Spacer(); ProgressView() } } }
-                    .disabled(calisiyor || !YerelSunucu.udidGecerli(temiz))
+                TextField("00000000-0000000000000000", text: $girdi, axis: .vertical).font(.system(.body, design: .monospaced)).textInputAutocapitalization(.never).autocorrectionDisabled().lineLimit(1...3)
+                Button { if let u = udid { eklenecek = GelenTelefon(udid: u, model: "iPhone", surum: "", ad: "") } } label: { HStack { Label("Telefonu ekle", systemImage: "plus.circle.fill"); if calisiyor { Spacer(); ProgressView() } } }
+                    .disabled(calisiyor || udid == nil)
+                if !girdi.isEmpty && udid == nil { Text("Burada geçerli bir UDID yok.").font(.footnote).foregroundStyle(.secondary) }
                 if !mesaj.isEmpty { Text(mesaj).foregroundStyle(hata ? Color.red : .secondary) }
-            } header: { Text("UDID ile ekle") } footer: { Text("UDID'yi bilmiyorsan uygulamayı Ad Hoc ile derledikten sonra **Arkadaşına kur**'u aç. Arkadaşın karekodu okutunca UDID kendiliğinden gelir.") }
+            } header: { Text("UDID ile ekle") } footer: { Text("Arkadaşının yanında olması ya da Wi-Fi gerekmez.") }
+            Section { ShareLink(item: Self.tarif) { Label("UDID'sini nasıl bulacağını gönder", systemImage: "paperplane") } }
             Section("Kayıtlı telefonlar") {
                 if let liste {
-                    ForEach(liste) { t in VStack(alignment: .leading) { Text(t.ad); Text(t.etkin ? t.model : "\(t.model) · etkin değil").font(.caption).foregroundStyle(.secondary) } }
+                    ForEach(liste) { t in VStack(alignment: .leading, spacing: 2) { Text(t.ad); Text(t.etkin ? t.model : "\(t.model), etkin değil").font(.caption).foregroundStyle(.secondary) } }
                 } else { ProgressView() }
             }
         }
         .navigationTitle("Telefonlar")
+        .refreshable { await yenile() }
         .telefonEkleOnayi($eklenecek) { t, ad in
             calisiyor = true; mesaj = ""
             Task {
-                do { try await AppleBaglantisi(hesap).telefonEkle(ad: ad, udid: t.udid); udid = ""; hata = false; mesaj = "Eklendi. Bu telefonda çalışması için uygulamayı yeniden derle." } catch { hata = true; mesaj = error.localizedDescription }
+                do { try await AppleBaglantisi(hesap).telefonEkle(ad: ad, udid: t.udid); girdi = ""; hata = false; mesaj = "\(ad) eklendi. Kurabilmesi için projeyi açıp menüden yeniden imzala ya da derle, sonra Yayınla." } catch { hata = true; mesaj = error.localizedDescription }
                 calisiyor = false; await yenile()
             }
         }
         .task { await yenile() }
     }
-    private func yenile() async { do { liste = try await AppleBaglantisi(hesap).telefonListesi() } catch { liste = liste ?? []; hata = true; mesaj = error.localizedDescription } }
+    private func yenile() async {
+        do { liste = try await AppleBaglantisi(hesap).telefonListesi() } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch { liste = liste ?? []; hata = true; mesaj = error.localizedDescription }
+    }
 }

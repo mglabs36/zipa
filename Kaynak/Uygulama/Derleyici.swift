@@ -17,6 +17,8 @@ final class Derleyici: ObservableObject {
     enum Durum: Equatable { case bekliyor, calisiyor, bitti(URL), hata }
     @Published var durum: Durum = .bekliyor
     @Published var gunluk = ""
+    /// Fermuarın ne kadarının kapandığı (0-1)
+    @Published private(set) var ilerleme = 0.0
 
     /// Ad Hoc imzalı son sonuç; telefona yalnızca bu kurulabilir.
     private(set) var kurulacak: KurulacakUygulama?
@@ -37,25 +39,31 @@ final class Derleyici: ObservableObject {
     func basla(_ is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi?) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
-        kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
+        ilerleme = 0.06; kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
         gunluk = "Derleniyor…"
         if case .mac(let p, let m) = is_ { macte(p, m, ad: ad, kimlik: kimlik, hesap: hesap); return }
         Task {
             let t0 = Date()
             var imza: ImzaPaketi?
             if let hesap {
-                gunluk = "İmza hazırlanıyor…"
+                gunluk = "İmza hazırlanıyor…"; ilerleme = 0.2
                 do { imza = try await AppleBaglantisi(hesap).imzaHazirla(kimlik: kimlik, ad: ad) } catch {
                     gunluk = "İmza hazırlanamadı.\n\(error.localizedDescription)"; durum = .hata; return
                 }
                 gunluk = "Derleniyor…"
             }
+            ilerleme = 0.6
             let s = await Task.detached(priority: .userInitiated) { [imza] in Self.yap(is_, ad: ad, kimlik: kimlik, imza: imza) }.value
             let sure = Date().timeIntervalSince(t0).formatted(.number.precision(.fractionLength(1)))
             if let ipa = s.ipa {
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
-                gunluk = s.gunluk + "✓ \(ipa.lastPathComponent) hazır\n\(sure) saniye · \(boy / 1024) KB · \(imza == nil ? "imzasız" : "Ad Hoc imzalı")"
-                if imza != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: kimlik) }
+                gunluk = s.gunluk + "\(ipa.lastPathComponent) hazır\n\(sure) saniye, \(boy / 1024) KB, \(imza == nil ? "imzasız" : "Ad Hoc imzalı")"
+                if imza != nil {
+                    var u = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: kimlik, yayin: Int(Date().timeIntervalSince1970))
+                    if case .proje(let p) = is_ { u.surum = p.surum; u.simge = p.simge }
+                    kurulacak = u
+                }
+                ilerleme = 1
                 durum = .bitti(ipa)
             } else {
                 gunluk = s.gunluk.isEmpty ? "Bilinmeyen hata" : s.gunluk
@@ -77,7 +85,7 @@ final class Derleyici: ObservableObject {
         // Yeni telefon eklenince yalnızca imza yenilenir, Mac'e gidilmez
         let hazir = Self.macKlasoru.appendingPathComponent(p.id)
         // Mac'ten gelen paket imzada takılırsa saklanır, sonraki Derle yalnızca imzadan sürer
-        let yarim = "macimza|" + p.id, secim = ad + "|" + kimlik
+        let yarim = "macimza|" + p.id, secim = ad + "|" + kimlik, hazirAnahtari = "machazir|" + p.id
         let yalnizImza = yenidenImza || UserDefaults.standard.string(forKey: yarim) == secim; yenidenImza = false
         gunluk = "Proje hazırlanıyor…"
         Task {
@@ -86,28 +94,48 @@ final class Derleyici: ObservableObject {
                     var no = Self.bekleyen(p)
                     if no == nil {
                         let zip = try await Task.detached { try Self.ziple(p.klasor) }.value
+                        ilerleme = 0.12
                         gunluk = "Kilitlenip gönderiliyor (\(zip.count / 1024) KB)…"
                         no = try await b.gonder(zip); UserDefaults.standard.set(no, forKey: anahtar)
                     }
                     let sonuc: Data
-                    do { sonuc = try await b.bekle(no!) { [weak self] in self?.gunluk = $0 + " \(Int(Date().timeIntervalSince(t0)) / 60) dk" } } catch { if !(error is URLError) { UserDefaults.standard.removeObject(forKey: anahtar) }; throw error }
+                    do {
+                        sonuc = try await b.bekle(no!) { [weak self] m in
+                            let sn = Date().timeIntervalSince(t0)
+                            self?.gunluk = m + " \(Int(sn) / 60) dk"
+                            // Xcode ne kadar kaldığını söylemez; fermuar giderek yavaşlayarak ilerler
+                            self?.ilerleme = max(self?.ilerleme ?? 0, m.hasPrefix("Mac derliyor") ? 0.25 + 0.5 * (1 - exp(-sn / 180)) : 0.2)
+                        }
+                    } catch { if !(error is URLError) { UserDefaults.standard.removeObject(forKey: anahtar) }; throw error }
                     UserDefaults.standard.removeObject(forKey: anahtar)
-                    gunluk = "Paket açılıyor…"
+                    gunluk = "Paket açılıyor…"; ilerleme = 0.8
                     try await Task.detached {
                         try? FileManager.default.removeItem(at: hazir); try FileManager.default.createDirectory(at: hazir, withIntermediateDirectories: true)
                         let z = hazir.appendingPathComponent("sonuc.zip"); try sonuc.write(to: z); defer { try? FileManager.default.removeItem(at: z) }
                         if let h = zipa_ac(z.path, hazir.path) { defer { zipa_birak(h) }; throw Sorun(String(cString: h)) }
                     }.value
-                    UserDefaults.standard.set(secim, forKey: yarim)
+                    UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari)
                 }
-                let (ipa, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap)
+                ilerleme = 0.88
+                let yayin = Int(Date().timeIntervalSince1970)
+                let (ipa, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap, yayin: yayin, adres: p.guncelleme ? "https://raw.githubusercontent.com/\(m.depo)/main/yayin/\(kimlik)/bilgi.json" : nil)
                 UserDefaults.standard.removeObject(forKey: yarim)
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
-                gunluk = "✓ \(ipa.lastPathComponent) hazır\n\(boy / 1024) KB · \(hesap == nil ? "imzasız" : "Ad Hoc imzalı")" + notlar
-                if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum) }
+                gunluk = "\(ipa.lastPathComponent) hazır\n\(boy / 1024) KB, \(hesap == nil ? "imzasız" : "Ad Hoc imzalı")" + notlar
+                if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum, yayin: yayin, simge: p.simge) }
+                ilerleme = 1
                 durum = .bitti(ipa)
             } catch { gunluk = error.localizedDescription; durum = .hata }
         }
+    }
+    /// Mac'ten gelen paket duruyorsa, yeni eklenen telefonlar için yalnızca imza yenilenebilir
+    static func yenidenImzalanir(_ p: Proje) -> Bool {
+        UserDefaults.standard.string(forKey: "machazir|" + p.id) == p.ad.trimmingCharacters(in: .whitespaces) + "|" + p.kimlik && FileManager.default.fileExists(atPath: macKlasoru.appendingPathComponent(p.id).path)
+    }
+    func yenidenImzala(_ p: Proje, _ m: MacHesabi, hesap: ImzaHesabi) {
+        guard durum != .calisiyor else { return }
+        yenidenImza = true
+        basla(.mac(p, m), ad: p.ad.trimmingCharacters(in: .whitespaces), kimlik: p.kimlik, hesap: hesap)
     }
     nonisolated private static var macKlasoru: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mac", isDirectory: true) }
     nonisolated private static func ziple(_ k: URL) throws -> Data {
@@ -118,11 +146,16 @@ final class Derleyici: ObservableObject {
     }
 
     /// Mac'ten gelen uygulamayı içten dışa imzalar: kütüphaneler, eklentiler, en son uygulamanın kendisi.
-    private func imzala(_ klasor: URL, ad: String, hesap: ImzaHesabi?) async throws -> (URL, String, String, String) {
+    private func imzala(_ klasor: URL, ad: String, hesap: ImzaHesabi?, yayin: Int, adres: String?) async throws -> (URL, String, String, String) {
         let fm = FileManager.default, pl = klasor.appendingPathComponent("Payload")
         guard let app = try fm.contentsOfDirectory(at: pl, includingPropertiesForKeys: nil).first(where: { $0.pathExtension == "app" }) else { throw Sorun("Mac'ten gelen paket boş.") }
         func bilgi(_ u: URL) -> [String: Any] { (try? Data(contentsOf: u.appendingPathComponent("Info.plist"))).flatMap { (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? [String: Any] } ?? [:] }
-        let ana = bilgi(app), surum = ana["CFBundleShortVersionString"] as? String ?? "1.0", kimlik = ana["CFBundleIdentifier"] as? String ?? ""
+        var ana = bilgi(app)
+        guard !ana.isEmpty else { throw Sorun("Mac'ten gelen paket eksik.") }
+        // Uygulama kendi yayın numarasını buradan bilir, yeni yayını bu adresten öğrenir
+        ana["ZipaYayin"] = yayin; ana["ZipaAdres"] = adres
+        try PropertyListSerialization.data(fromPropertyList: ana, format: .binary, options: 0).write(to: app.appendingPathComponent("Info.plist"))
+        let surum = ana["CFBundleShortVersionString"] as? String ?? "1.0", kimlik = ana["CFBundleIdentifier"] as? String ?? ""
         let izinler = (try? Data(contentsOf: klasor.appendingPathComponent("izinler.json"))).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: [String: Any]] } ?? [:]
         var tarif: [[String: Any]] = [], paket: ImzaPaketi?, eksik: Set<String> = []
         if let hesap {
@@ -151,7 +184,7 @@ final class Derleyici: ObservableObject {
         gunluk = "Paketleniyor…"
         let hata = await Task.detached(priority: .userInitiated) { [paket] in Self.imzaIle(paket, kimlik: kimlik) { z in zipa_hazir_paketle(app.path, metin, z, ipa.path) } }.value
         if let hata { throw Sorun(hata) }
-        let n = eksik.isEmpty ? "" : "\nApple hesabında açık olmadığı için eklenmeyen izin: " + eksik.map { $0.replacingOccurrences(of: "com.apple.security.application-groups", with: "App Groups").replacingOccurrences(of: "com.apple.developer.", with: "") }.sorted().joined(separator: ", ")
+        let n = eksik.isEmpty ? "" : "\n\nApple hesabında açık olmadığı için eklenmeyen izin: " + eksik.map { $0.replacingOccurrences(of: "com.apple.security.application-groups", with: "App Groups").replacingOccurrences(of: "com.apple.developer.", with: "") }.sorted().joined(separator: ", ")
         return (ipa, n, surum, kimlik)
     }
 

@@ -36,24 +36,29 @@ struct MacBaglantisi: Sendable {
 
     /// İndirme bağlantısı başka bir sunucuya yönlenir; jeton oraya gitmez.
     private final class Yonlendirme: NSObject, URLSessionTaskDelegate {
+        let gitti: (@Sendable (Double) -> Void)?
+        init(_ g: (@Sendable (Double) -> Void)?) { gitti = g }
+        func urlSession(_ s: URLSession, task: URLSessionTask, didSendBodyData n: Int64, totalBytesSent t: Int64, totalBytesExpectedToSend b: Int64) { if b > 0 { gitti?(Double(t) / Double(b)) } }
         func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection y: HTTPURLResponse, newRequest r: URLRequest) async -> URLRequest? {
             var r = r; if r.url?.host != "api.github.com" { r.setValue(nil, forHTTPHeaderField: "Authorization") }; return r
         }
     }
-    private func istek(_ yontem: String, _ adres: String, govde: Data? = nil, tur: String = "application/json", kabul: String = "application/vnd.github+json") async throws -> (Data, Int) {
+    private func istek(_ yontem: String, _ adres: String, govde: Data? = nil, tur: String = "application/json", kabul: String = "application/vnd.github+json", gitti: (@Sendable (Double) -> Void)? = nil) async throws -> (Data, Int) {
         guard let u = URL(string: adres.hasPrefix("https://") ? adres : "https://api.github.com/repos/\(h.depo)\(adres)") else { throw Sorun("Depo adı geçersiz.") }
         var r = URLRequest(url: u); r.httpMethod = yontem; r.cachePolicy = .reloadIgnoringLocalCacheData; r.timeoutInterval = 120
         r.setValue("Bearer " + h.jeton, forHTTPHeaderField: "Authorization"); r.setValue(kabul, forHTTPHeaderField: "Accept"); r.setValue("zipa", forHTTPHeaderField: "User-Agent")
         if let govde { r.httpBody = govde; r.setValue(tur, forHTTPHeaderField: "Content-Type") }
-        let (d, y) = try await URLSession.shared.data(for: r, delegate: Yonlendirme())
+        let (d, y) = try await URLSession.shared.data(for: r, delegate: Yonlendirme(gitti))
         let kod = (y as? HTTPURLResponse)?.statusCode ?? 0
         switch kod {
         case 200..<300: return (d, kod)
         case 401: throw Sorun("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
-        case 403, 404: throw Sorun("GitHub \(h.depo) deposuna izin vermedi (\(kod)). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
+        case 404: throw YokHatasi(depo: h.depo)
+        case 403: throw Sorun("GitHub \(h.depo) deposuna izin vermedi (\(kod)). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
         default: throw GeciciHata(kod: kod)
         }
     }
+    private struct YokHatasi: LocalizedError { let depo: String; var errorDescription: String? { "GitHub \(depo) deposunda bunu bulamadı (404). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı." } }
     private struct GeciciHata: LocalizedError { let kod: Int; var errorDescription: String? { "GitHub yanıt vermedi (\(kod))." } }
     private func json(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
     private func veri(_ s: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: s) }
@@ -116,11 +121,67 @@ struct MacBaglantisi: Sendable {
         let p: [String: Any] = ["items": [["assets": [["kind": "software-package", "url": (http ? "http://127.0.0.1:8017" : "https://127.0.0.1:8443") + "/yerel/uygulama.ipa"]],
                                            "metadata": ["bundle-identifier": kimlik, "bundle-version": surum, "kind": "software", "title": ad]]]]
         let icerik = try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0), yol = "/contents/yerel/\(kimlik)\(http ? "-http" : "").plist"
-        var g: [String: Any] = ["message": "Kurulum bilgisi", "content": icerik.base64EncodedString()]
-        if let e = try? await istek("GET", yol), let sha = json(e.0)["sha"] as? String { g["sha"] = sha }
-        let y = json(try await istek("PUT", yol, govde: try veri(g)).0)
-        guard let c = (y["commit"] as? [String: Any])?["sha"] as? String, let u = URL(string: "https://raw.githubusercontent.com/\(h.depo)/\(c)\(yol.replacingOccurrences(of: "/contents", with: ""))") else { throw Sorun("Kurulum bilgisi yazılamadı.") }
+        let c = try await yaz(yol, icerik)
+        guard let u = URL(string: "https://raw.githubusercontent.com/\(h.depo)/\(c)\(yol.replacingOccurrences(of: "/contents", with: ""))") else { throw Sorun("Kurulum bilgisi yazılamadı.") }
         UserDefaults.standard.set(u.absoluteString, forKey: kayit)
         return u
+    }
+
+    /// Dosyayı depoya yazar, işlemin numarasını döner
+    private func yaz(_ yol: String, _ icerik: Data) async throws -> String {
+        var g: [String: Any] = ["message": "Zipa", "content": icerik.base64EncodedString()]
+        do { g["sha"] = json(try await istek("GET", yol).0)["sha"] } catch is YokHatasi {}
+        guard let c = (json(try await istek("PUT", yol, govde: try veri(g)).0)["commit"] as? [String: Any])?["sha"] as? String else { throw Sorun("GitHub'a yazılamadı.") }
+        return c
+    }
+    private func sil(_ yol: String) async throws {
+        do {
+            guard let sha = json(try await istek("GET", yol).0)["sha"] as? String else { return }
+            _ = try await istek("DELETE", yol, govde: try veri(["message": "Zipa", "sha": sha]))
+        } catch is YokHatasi {}
+    }
+
+    // MARK: yayın
+    private func surumBul(_ kimlik: String) async throws -> [String: Any]? { do { return json(try await istek("GET", "/releases/tags/yayin-\(kimlik)").0) } catch is YokHatasi { return nil } }
+
+    /// İmzalı uygulamayı yükler; önce dosya, sonra kurulum bilgisi, en son duyuru. Yarıda kalırsa eski yayın bozulmaz.
+    func yayinla(_ u: KurulacakUygulama, not: String, ilerleme: @escaping @MainActor (Double) -> Void) async throws -> Yayin {
+        let ipa = try Data(contentsOf: u.ipa), ad = "\(u.yayin).ipa"
+        var adres: String?
+        for n in 1...3 where adres == nil {
+            do {
+                var s = try await surumBul(u.kimlik)
+                if s == nil { s = json(try await istek("POST", "/releases", govde: try veri(["tag_name": "yayin-\(u.kimlik)", "name": u.ad, "body": "Zipa ile yayınlandı.", "prerelease": true, "make_latest": "false"])).0) }
+                guard let no = s?["id"] as? Int else { throw Sorun("GitHub'da yayın açılamadı.") }
+                for a in s?["assets"] as? [[String: Any]] ?? [] where a["name"] as? String == ad { if let i = a["id"] as? Int { _ = try await istek("DELETE", "/releases/assets/\(i)") } }
+                let y = json(try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=\(ad)", govde: ipa, tur: "application/octet-stream", gitti: { o in Task { @MainActor in ilerleme(o * 0.92) } }).0)
+                adres = y["browser_download_url"] as? String
+                if adres == nil { throw Sorun("Dosya GitHub'a yüklenemedi.") }
+            } catch let e as URLError { if n == 3 { throw e }; try await Task.sleep(nanoseconds: 3_000_000_000) }
+        }
+        await ilerleme(0.96)
+        let p: [String: Any] = ["items": [["assets": [["kind": "software-package", "url": adres!]], "metadata": ["bundle-identifier": u.kimlik, "bundle-version": u.surum, "kind": "software", "title": u.ad]]]]
+        let c = try await yaz("/contents/yayin/\(u.kimlik)/manifest.plist", try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0))
+        let y = Yayin(ad: u.ad, kimlik: u.kimlik, surum: u.surum, yayin: u.yayin, not: not, kur: "https://raw.githubusercontent.com/\(h.depo)/\(c)/yayin/\(u.kimlik)/manifest.plist", simge: u.simge.flatMap { Simge.kucuk($0) }?.base64EncodedString())
+        _ = try await yaz("/contents/yayin/\(u.kimlik)/bilgi.json", try JSONEncoder().encode(y))
+        // Bir önceki dosya o sırada indiren olabilir diye durur, daha eskiler silinir
+        let eski = (try? await surumBul(u.kimlik))?["assets"] as? [[String: Any]] ?? []
+        for a in eski.sorted(by: { ($0["id"] as? Int ?? 0) > ($1["id"] as? Int ?? 0) }).dropFirst(2) { if let i = a["id"] as? Int { _ = try? await istek("DELETE", "/releases/assets/\(i)") } }
+        await ilerleme(1)
+        return y
+    }
+    func yayinlar() async throws -> [Yayin] {
+        let d: Data
+        do { d = try await istek("GET", "/contents/yayin").0 } catch is YokHatasi { return [] }
+        let l = ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "dir" ? $0["name"] as? String : nil }
+        var s: [Yayin] = []
+        for k in l { if let v = try? await istek("GET", "/contents/yayin/\(k)/bilgi.json", kabul: "application/vnd.github.raw+json").0, let y = try? JSONDecoder().decode(Yayin.self, from: v) { s.append(y) } }
+        return s.sorted { $0.yayin > $1.yayin }
+    }
+    func yayindanKaldir(_ kimlik: String) async throws {
+        try await sil("/contents/yayin/\(kimlik)/bilgi.json")
+        try await sil("/contents/yayin/\(kimlik)/manifest.plist")
+        if let no = try await surumBul(kimlik)?["id"] as? Int { _ = try await istek("DELETE", "/releases/\(no)") }
+        _ = try? await istek("DELETE", "/git/refs/tags/yayin-\(kimlik)")
     }
 }

@@ -1,12 +1,29 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Projeler listesi. Zip buradan eklenir.
+/// Dört sekme: projeler, yayınlar, telefonlar, ayarlar
 struct AnaEkran: View {
     @StateObject private var guncelleme = Guncelleme()
     @StateObject private var imza = ImzaDeposu()
     @StateObject private var depo = ProjeDeposu()
     @Environment(\.scenePhase) private var evre
+
+    var body: some View {
+        TabView {
+            ProjelerEkrani(depo: depo, imza: imza, guncelleme: guncelleme).tabItem { Label("Projeler", systemImage: "square.stack.3d.up.fill") }
+            YayinlarEkrani(mac: .ortak).tabItem { Label("Yayınlar", systemImage: "paperplane.fill") }
+            TelefonlarSekmesi(imza: imza).tabItem { Label("Telefonlar", systemImage: "iphone") }
+            AyarlarEkrani(imza: imza, mac: .ortak, guncelleme: guncelleme).tabItem { Label("Ayarlar", systemImage: "gearshape.fill") }.badge(guncelleme.yeni == nil ? 0 : 1)
+        }
+        .task(id: evre) { if evre == .active { await guncelleme.denetle() } }
+    }
+}
+
+/// Projeler listesi. Zip buradan eklenir.
+struct ProjelerEkrani: View {
+    @ObservedObject var depo: ProjeDeposu
+    @ObservedObject var imza: ImzaDeposu
+    @ObservedObject var guncelleme: Guncelleme
     @State private var yol: [String] = []
     @State private var seciliyor = false
     @State private var hata = ""
@@ -15,27 +32,32 @@ struct AnaEkran: View {
     var body: some View {
         NavigationStack(path: $yol) {
             List {
-                Section {
-                    if depo.projeler.isEmpty && !depo.aciliyor { Text("Henüz proje yok. Aşağıdan projenin zip dosyasını seç.").foregroundStyle(.secondary) }
-                    ForEach(depo.projeler) { p in NavigationLink(value: p.id) { satir(p) } }
-                        .onDelete { i in silinecek = i.first.map { depo.projeler[$0] } }
-                    if depo.aciliyor { HStack(spacing: 10) { ProgressView(); Text("Proje açılıyor…").foregroundStyle(.secondary) } }
-                    if !hata.isEmpty { Text(hata).font(.footnote).foregroundStyle(.red) }
-                } header: { Text("Projeler") }
-                Section { NavigationLink(value: DenemeEkrani.kimlik) { Label("Deneme kodu", systemImage: "chevron.left.forwardslash.chevron.right") } } footer: { Text("Tek dosyalık kodu yazıp hemen derle.") }
-            }
-            .safeAreaInset(edge: .top) { GuncellemeKarti(g: guncelleme) }
-            .safeAreaInset(edge: .bottom) {
-                Button { hata = ""; seciliyor = true } label: { Label("Zip dosyası ekle", systemImage: "doc.zipper").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).fontWeight(.semibold).controlSize(.large).padding().background(.bar).disabled(depo.aciliyor)
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text("Zipa").font(.headline)
-                        Text(Guncelleme.surum).font(.caption2).foregroundStyle(.secondary)
+                if guncelleme.yeni != nil { GuncellemeKarti(g: guncelleme).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+                if !hata.isEmpty { Text(hata).foregroundStyle(.red) }
+                if depo.aciliyor { HStack(spacing: 10) { ProgressView(); Text("Proje açılıyor…").foregroundStyle(.secondary) } }
+                if depo.projeler.isEmpty && !depo.aciliyor {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Fermuar(ilerleme: 0.18)
+                        Text("Projenin zip'ini ekle").font(.title3.bold())
+                        Text("Zipa projeyi açar, derler, imzalar ve telefonuna kurar.").foregroundStyle(.secondary)
+                        Button { sec() } label: { Label("Zip dosyası seç", systemImage: "doc.zipper").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).fontWeight(.semibold).controlSize(.large)
                     }
+                    .padding(.vertical, 10)
+                } else {
+                    ForEach(depo.projeler) { p in
+                        NavigationLink(value: p.id) { ProjeSatiri(proje: p, derleyici: .icin(p)) }
+                            .contextMenu { Button(role: .destructive) { silinecek = p } label: { Label("Projeyi sil", systemImage: "trash") } }
+                    }
+                    .onDelete { i in silinecek = i.first.map { depo.projeler[$0] } }
+                }
+            }
+            .navigationTitle("Projeler")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { sec() } label: { Label("Zip dosyası ekle", systemImage: "doc.zipper") }
+                        Button { yol = [DenemeEkrani.kimlik] } label: { Label("Tek dosya kod yaz", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    } label: { Image(systemName: "plus.circle.fill").font(.title2) }.disabled(depo.aciliyor).accessibilityLabel("Ekle")
                 }
             }
             .navigationDestination(for: String.self) { k in
@@ -51,18 +73,63 @@ struct AnaEkran: View {
             .confirmationDialog("\(silinecek?.ad ?? "Proje") silinsin mi?", isPresented: Binding(get: { silinecek != nil }, set: { if !$0 { silinecek = nil } }), titleVisibility: .visible) {
                 Button("Projeyi sil", role: .destructive) { if let p = silinecek { depo.sil(p) }; silinecek = nil }
             } message: { Text("Zipa'daki kopyası silinir. Zip dosyan yerinde kalır.") }
-            .task(id: evre) { if evre == .active { await guncelleme.denetle() } }
         }
     }
+    private func sec() { hata = ""; seciliyor = true }
+}
 
-    private func satir(_ p: Proje) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if let s = p.simge, let r = UIImage(contentsOfFile: s.path)?.preparingThumbnail(of: CGSize(width: 132, height: 132)) { Image(uiImage: r).resizable() }
-                else { Image(systemName: "app.dashed").resizable().scaledToFit().padding(8).foregroundStyle(.secondary) }
+private struct ProjeSatiri: View {
+    let proje: Proje
+    @ObservedObject var derleyici: Derleyici
+    var body: some View {
+        HStack(spacing: 14) {
+            UygulamaSimgesi(dosya: proje.simge, boy: 52)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(proje.ad).font(.headline)
+                Text(durum).font(.subheadline).foregroundStyle(derleyici.durum == .hata ? Color.red : .secondary).lineLimit(1)
             }
-            .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 2) { Text(p.ad); Text(p.kimlik).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        }
+        .padding(.vertical, 4)
+    }
+    private var durum: String {
+        switch derleyici.durum {
+        case .calisiyor: return derleyici.gunluk.split(separator: "\n").first.map(String.init) ?? "Derleniyor"
+        case .bitti: return "Hazır, sürüm \(proje.surum)"
+        case .hata: return "Derlenemedi"
+        case .bekliyor: return "Sürüm \(proje.surum)"
+        }
+    }
+}
+
+/// Apple anahtarı, Mac bağlantısı ve sürüm
+struct AyarlarEkrani: View {
+    @ObservedObject var imza: ImzaDeposu
+    @ObservedObject var mac: MacDeposu
+    @ObservedObject var guncelleme: Guncelleme
+    @State private var imzaAcik = false
+    @State private var macAcik = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if guncelleme.yeni != nil { GuncellemeKarti(g: guncelleme).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+                Section {
+                    satir("Ad Hoc imza", "key.fill", imza.hesap != nil) { imzaAcik = true }
+                    satir("Mac'te derleme", "desktopcomputer", mac.hesap != nil) { macAcik = true }
+                } footer: { Text("Anahtarların yalnızca bu telefonun Keychain'inde durur.") }
+                Section {
+                    LabeledContent("Sürüm", value: Guncelleme.surum)
+                    LabeledContent("Geliştiren", value: "MGLabs")
+                }
+            }
+            .navigationTitle("Ayarlar")
+            .sheet(isPresented: $imzaAcik) { ImzaEkrani(depo: imza) }
+            .sheet(isPresented: $macAcik) { MacEkrani(depo: mac) }
+        }
+    }
+    private func satir(_ ad: String, _ simge: String, _ hazir: Bool, _ is_: @escaping () -> Void) -> some View {
+        Button(action: is_) {
+            LabeledContent { Text(hazir ? "Hazır" : "Ayarla").foregroundStyle(hazir ? Color.secondary : .zipaTuruncu) } label: { Label { Text(ad).foregroundStyle(Color.primary) } icon: { Image(systemName: simge) } }
         }
     }
 }

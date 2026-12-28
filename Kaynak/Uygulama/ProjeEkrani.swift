@@ -1,62 +1,129 @@
 import SwiftUI
 
-/// Tek bir proje: ad, kimlik, imza, çevirme sonucu ve derleme.
+/// Tek bir proje: üstte durum, ortada ayarlar, altta sıradaki adım.
 struct ProjeEkrani: View {
     @ObservedObject var depo: ProjeDeposu
     @ObservedObject var imza: ImzaDeposu
     @ObservedObject private var mac = MacDeposu.ortak
-    @State private var macAcik = false
     @ObservedObject private var derleyici: Derleyici
+    @StateObject private var kurulum = Kurulum()
     @State private var proje: Proje
+    @State private var sayfa: Sayfa?
+    @State private var silinsinMi = false
+    @Environment(\.dismiss) private var kapat
+
+    private enum Sayfa: String, Identifiable { case mac, kur, arkadas, yayinla; var id: String { rawValue } }
 
     init(proje: Proje, depo: ProjeDeposu, imza: ImzaDeposu) { _proje = State(initialValue: proje); self.depo = depo; self.imza = imza; derleyici = Derleyici.icin(proje) }
 
+    private var calisiyor: Bool { derleyici.durum == .calisiyor }
     private var hazir: Bool {
-        derleyici.durum != .calisiyor && !proje.engelli && (!proje.macGerekli || mac.hesap != nil) && !proje.ad.trimmingCharacters(in: .whitespaces).isEmpty && Derleyici.kimlikGecerli(proje.kimlik)
+        !calisiyor && !proje.engelli && (!proje.macGerekli || mac.hesap != nil) && !proje.ad.trimmingCharacters(in: .whitespaces).isEmpty && Derleyici.kimlikGecerli(proje.kimlik)
     }
+    private var ipa: URL? { if case .bitti(let u) = derleyici.durum { return u }; return nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    AyarAlani("Uygulama adı", $proje.ad)
-                    AyarAlani("Bundle ID", $proje.kimlik, kod: true)
-                    ImzaSecimi(imzali: $proje.imzali, imza: imza)
+        Form {
+            Section {
+                HStack(spacing: 16) {
+                    UygulamaSimgesi(dosya: proje.simge, boy: 64)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(proje.ad).font(.title2.bold()).lineLimit(2)
+                        Text("Sürüm \(proje.surum)").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
-                if proje.macGerekli && !proje.engelli {
-                    Section {
-                        if let h = mac.hesap { Button { macAcik = true } label: { LabeledContent { Text(h.depo) } label: { Label("Mac'te derlenecek", systemImage: "desktopcomputer") } }.foregroundStyle(.primary) }
-                        else { Button { macAcik = true } label: { Label("Mac'te derlemeyi ayarla", systemImage: "desktopcomputer").fontWeight(.semibold) } }
-                    } footer: { Text(proje.eksikModuller.isEmpty ? "Widget ya da Storyboard gibi parçalar Xcode istiyor." : "Kullandığı Apple modülleri Xcode istiyor: " + proje.eksikModuller.joined(separator: ", ")) }
-                }
-                Section("Proje") {
-                    satir("Tür", proje.tur)
-                    satir("Sürüm", proje.surum)
-                    satir("En düşük iOS", proje.enDusuk)
-                    satir("Kod dosyası", "\(proje.kaynaklar.count)")
-                    satir("Kaynak dosyası", "\(proje.dosyalar.count)")
-                }
-                // Xcode bunların hepsini derleyebildiği için Mac yolunda yalnızca gerçek eksikler gösterilir
-                let n = proje.notlar.filter { !proje.macGerekli || $0.tur == "eksik" || $0.tur == "engel" }
-                if !n.isEmpty {
-                    Section("Çevirme notları") {
-                        ForEach(n, id: \.self) { x in
-                            Label { Text(x.metin) } icon: { Image(systemName: x.tur == "uyari" ? "info.circle" : "exclamationmark.triangle.fill").foregroundStyle(x.tur == "uyari" ? Color.secondary : .orange) }.font(.footnote)
-                        }
+                .listRowSeparator(.hidden)
+                DurumPaneli(derleyici: derleyici, bos: bosMetin).listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0))
+            }
+            .listRowBackground(Color.clear)
+            Section {
+                AyarAlani("Uygulama adı", $proje.ad)
+                AyarAlani("Bundle ID", $proje.kimlik, kod: true)
+                ImzaSecimi(imzali: $proje.imzali, imza: imza)
+                if proje.macGerekli && !proje.engelli { Toggle("Uygulama içi güncelleme", isOn: $proje.guncelleme).font(.subheadline) }
+            } footer: { if proje.macGerekli && !proje.engelli { Text("Açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur.") } }
+            .disabled(calisiyor)
+            let n = proje.notlar.filter { !proje.macGerekli || $0.tur == "eksik" || $0.tur == "engel" }
+            if !n.isEmpty {
+                Section("Dikkat") {
+                    ForEach(n, id: \.self) { x in
+                        Label { Text(x.metin) } icon: { Image(systemName: x.tur == "uyari" ? "info.circle" : "exclamationmark.triangle.fill").foregroundStyle(x.tur == "uyari" ? Color.secondary : .orange) }.font(.footnote)
                     }
                 }
             }
-            SonucAlani(derleyici: derleyici, hesap: imza.hesap, ad: proje.ad, hazir: hazir, derle: derle)
+            Section {
+                DisclosureGroup("Ayrıntılar") {
+                    satir("Derlendiği yer", proje.macGerekli ? "GitHub'daki Mac" : "Bu telefon")
+                    satir("Tür", proje.tur)
+                    satir("En düşük iOS", proje.enDusuk)
+                    satir("Kod dosyası", "\(proje.kaynaklar.count)")
+                    if !proje.eksikModuller.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Apple modülleri"); Text(proje.eksikModuller.joined(separator: ", ")).foregroundStyle(.secondary) } }
+                }
+                .font(.subheadline)
+            }
         }
-        .navigationTitle(proje.ad)
+        .safeAreaInset(edge: .bottom) { eylemler }
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $macAcik) { MacEkrani(depo: mac) }
+        .toolbar { ToolbarItem(placement: .primaryAction) { menu } }
+        .sheet(item: $sayfa) { s in
+            switch s {
+            case .mac: MacEkrani(depo: mac)
+            case .kur: TelefonaKurEkrani(kurulum: kurulum, ad: derleyici.kurulacak?.ad ?? proje.ad)
+            case .arkadas: if let h = imza.hesap { ArkadasEkrani(kurulum: kurulum, derleyici: derleyici, hesap: h) }
+            case .yayinla: if let u = derleyici.kurulacak, let h = mac.hesap { YayinlaEkrani(uygulama: u, hesap: h) } else { MacEkrani(depo: mac) }
+            }
+        }
+        .confirmationDialog("\(proje.ad) silinsin mi?", isPresented: $silinsinMi, titleVisibility: .visible) {
+            Button("Projeyi sil", role: .destructive) { depo.sil(proje); kapat() }
+        } message: { Text("Zipa'daki kopyası silinir. Zip dosyan yerinde kalır.") }
         .onAppear { if derleyici.durum == .bekliyor, Derleyici.bekleyen(proje) != nil, hazir { derle() } }
-        .onDisappear { depo.kaydet(proje) }
+        .onDisappear { depo.kaydet(proje); if sayfa == nil { kurulum.durdur() } }
         .onChange(of: proje.imzali) { _ in depo.kaydet(proje) }
+        .onChange(of: proje.guncelleme) { _ in depo.kaydet(proje) }
         .onSubmit { depo.kaydet(proje) }
     }
+
+    private var bosMetin: String {
+        if proje.engelli { return "Bu proje derlenemiyor. Aşağıdaki nota bak." }
+        if proje.macGerekli && mac.hesap == nil { return "Bu proje Xcode istiyor. Bir kez Mac'te derlemeyi ayarla." }
+        return proje.macGerekli ? "Derlemeye hazır. GitHub'daki Mac'te birkaç dakika sürer." : "Derlemeye hazır. Bu telefonda birkaç saniye sürer."
+    }
+
+    @ViewBuilder private var eylemler: some View {
+        HStack(spacing: 12) {
+            if proje.macGerekli && !proje.engelli && mac.hesap == nil {
+                genis("Mac'te derlemeyi ayarla", "desktopcomputer") { sayfa = .mac }.buttonStyle(.borderedProminent)
+            } else if let u = derleyici.kurulacak, ipa != nil {
+                genis("Telefona kur", "arrow.down.app.fill") { kurulum.ayarla(u); sayfa = .kur }.buttonStyle(.borderedProminent)
+                genis("Yayınla", "paperplane.fill") { sayfa = .yayinla }.buttonStyle(.bordered)
+            } else if let ipa {
+                ShareLink(item: ipa) { Label("IPA'yı paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                genis("Derle", "hammer.fill", derle).buttonStyle(.bordered).disabled(!hazir)
+            } else { genis(calisiyor ? "Derleniyor" : "Derle", "hammer.fill", derle).buttonStyle(.borderedProminent).disabled(!hazir) }
+        }
+        .fontWeight(.semibold).controlSize(.large).lineLimit(1).minimumScaleFactor(0.8).padding().background(.bar)
+    }
+    private func genis(_ ad: String, _ simge: String, _ is_: @escaping () -> Void) -> some View { Button(action: is_) { Label(ad, systemImage: simge).frame(maxWidth: .infinity) } }
+
+    private var menu: some View {
+        Menu {
+            Section {
+                Button(action: derle) { Label(ipa == nil ? "Derle" : "Yeniden derle", systemImage: "hammer") }.disabled(!hazir)
+                if proje.imzali, imza.hesap != nil, let m = mac.hesap, Derleyici.yenidenImzalanir(proje) {
+                    Button { depo.kaydet(proje); derleyici.yenidenImzala(proje, m, hesap: imza.hesap!) } label: { Label("Yeni telefonlar için yeniden imzala", systemImage: "signature") }.disabled(calisiyor)
+                }
+            }
+            Section {
+                if let ipa { ShareLink(item: ipa) { Label("IPA'yı paylaş", systemImage: "square.and.arrow.up") } }
+                if let u = derleyici.kurulacak, ipa != nil { Button { kurulum.ayarla(u); sayfa = .arkadas } label: { Label("Yanındaki arkadaşına kur", systemImage: "person.line.dotted.person") } }
+            }
+            Button(role: .destructive) { silinsinMi = true } label: { Label("Projeyi sil", systemImage: "trash") }.disabled(calisiyor)
+        } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Seçenekler")
+    }
+
     private func derle() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         depo.kaydet(proje) // seçilen ad ve Bundle ID Mac'e zipa.json ile gider
         derleyici.basla(proje.macGerekli ? mac.hesap.map { .mac(proje, $0) } ?? .proje(proje) : .proje(proje), ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik, hesap: proje.imzali ? imza.hesap : nil)
     }

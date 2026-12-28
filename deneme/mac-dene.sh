@@ -11,6 +11,7 @@ export ZIPA_ANAHTAR; ZIPA_ANAHTAR=$("$W/kilit" anahtar)
 time bash mac/derle.sh "$W/b" "$W/cikti"
 mkdir "$W/acik"; unzip -q "$W/cikti/sonuc.zip" -d "$W/acik"; cat "$W/acik/izinler.json"; echo; A=$(ls -d "$W/acik/Payload/"*.app)
 plutil -p "$A/Info.plist" | grep -E 'BundleIdentifier|DisplayName'; plutil -p "$A/PlugIns/"*.appex/Info.plist | grep BundleIdentifier
+grep -q ZipaAdres "$A/Saat" && echo "güncelleme bildirimi uygulamada"
 # imza kütüphaneleri de kapsasın
 F="$A/Frameworks/Ek.framework"; mkdir -p "$F"; echo 'int ek(void){return 1;}' | xcrun -sdk iphoneos clang -target arm64-apple-ios17.0 -dynamiclib -x c - -o "$F/Ek" -install_name @rpath/Ek.framework/Ek; cp "$F/Ek" "$A/Frameworks/libek.dylib"
 plutil -create xml1 "$F/Info.plist"; plutil -insert CFBundleIdentifier -string com.ek "$F/Info.plist"; plutil -insert CFBundleExecutable -string Ek "$F/Info.plist"; codesign -f -s - "$F" "$A/Frameworks/libek.dylib"

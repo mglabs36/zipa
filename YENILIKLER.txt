@@ -1,1 +1,1 @@
-Derleme sonundaki notlar (örneğin eklenmeyen App Groups izni) artık tam görünüyor.
+Yeni görünüm: Projeler, Yayınlar, Telefonlar ve Ayarlar sekmeleri. Yayınla düğmesi uygulamanı tek bağlantıyla dağıtır, yeni sürüm uygulamanın içinde sorulur. Arkadaşının UDID'sini uzaktan ekleyebilirsin.

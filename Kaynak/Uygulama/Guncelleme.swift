@@ -53,7 +53,6 @@ struct GuncellemeKarti: View {
             }
             .padding(14)
             .background(Color.zipaTuruncu.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
-            .padding([.horizontal, .bottom])
         }
     }
 }
