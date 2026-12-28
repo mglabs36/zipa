@@ -76,7 +76,9 @@ final class Derleyici: ObservableObject {
         let anahtar = Self.isAnahtari(p.id), b = MacBaglantisi(m), t0 = Date()
         // Yeni telefon eklenince yalnızca imza yenilenir, Mac'e gidilmez
         let hazir = Self.macKlasoru.appendingPathComponent(p.id)
-        let yalnizImza = yenidenImza; yenidenImza = false
+        // Mac'ten gelen paket imzada takılırsa saklanır, sonraki Derle yalnızca imzadan sürer
+        let yarim = "macimza|" + p.id, secim = ad + "|" + kimlik
+        let yalnizImza = yenidenImza || UserDefaults.standard.string(forKey: yarim) == secim; yenidenImza = false
         gunluk = "Proje hazırlanıyor…"
         Task {
             do {
@@ -96,8 +98,10 @@ final class Derleyici: ObservableObject {
                         let z = hazir.appendingPathComponent("sonuc.zip"); try sonuc.write(to: z); defer { try? FileManager.default.removeItem(at: z) }
                         if let h = zipa_ac(z.path, hazir.path) { defer { zipa_birak(h) }; throw Sorun(String(cString: h)) }
                     }.value
+                    UserDefaults.standard.set(secim, forKey: yarim)
                 }
                 let (ipa, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap)
+                UserDefaults.standard.removeObject(forKey: yarim)
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
                 gunluk = "✓ \(ipa.lastPathComponent) hazır\n\(boy / 1024) KB · \(hesap == nil ? "imzasız" : "Ad Hoc imzalı")" + notlar
                 if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum) }

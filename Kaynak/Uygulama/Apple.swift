@@ -79,10 +79,14 @@ struct AppleBaglantisi {
     private func istek(_ yontem: String, _ yol: String, sorgu: [String: String] = [:], veri: [String: Any]? = nil) async throws -> [Nesne] {
         var c = URLComponents(string: "https://api.appstoreconnect.apple.com/v1/" + yol)!
         if !sorgu.isEmpty { c.queryItems = sorgu.map { URLQueryItem(name: $0.key, value: $0.value) } }
-        var r = URLRequest(url: c.url!); r.httpMethod = yontem; r.timeoutInterval = 30
+        var r = URLRequest(url: c.url!); r.httpMethod = yontem; r.timeoutInterval = 60
         r.setValue("Bearer " + (try jeton()), forHTTPHeaderField: "Authorization")
         if let veri { r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try JSONSerialization.data(withJSONObject: ["data": veri]) }
-        let (d, y) = try await URLSession.shared.data(for: r)
+        var sonuc: (Data, URLResponse)?
+        for n in 1...3 where sonuc == nil { // okuma istekleri zayıf bağlantıda yeniden denenir
+            do { sonuc = try await URLSession.shared.data(for: r) } catch let e as URLError { if n == 3 || yontem != "GET" { throw e }; try await Task.sleep(nanoseconds: UInt64(n) * 2_000_000_000) }
+        }
+        let (d, y) = sonuc!
         let kod = (y as? HTTPURLResponse)?.statusCode ?? 0
         let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
         if kod == 401 { throw Hata.mesaj("Apple anahtarı kabul etmedi. Key ID, Issuer ID ve .p8 dosyası aynı anahtara ait mi?") }
@@ -148,8 +152,19 @@ struct AppleBaglantisi {
         return "Sertifika \(s.bitis.formatted(date: .long, time: .omitted)) tarihine kadar geçerli, \(t.count) telefon kayıtlı."
     }
 
-    /// Bu uygulama için profil. Bir kez alınır, sonraki derlemelerde internet gerekmez.
+    /// Bağlantı koparsa baştan alır; Apple'da açılmış olanlar ikinci denemede bulunup kullanılır.
     func imzaHazirla(kimlik: String, ad: String, gruplar: [String] = []) async throws -> ImzaPaketi {
+        for n in 1...3 {
+            do { return try await imzaHazirlaBirKez(kimlik: kimlik, ad: ad, gruplar: gruplar) } catch let e as URLError {
+                if n == 3 { throw Hata.mesaj("Apple'a bağlanılamadı: \(e.localizedDescription)\nBağlantını kontrol edip yeniden Derle'ye bas.") }
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
+        throw Hata.mesaj("Apple'a bağlanılamadı.")
+    }
+
+    /// Bu uygulama için profil. Bir kez alınır, sonraki derlemelerde internet gerekmez.
+    private func imzaHazirlaBirKez(kimlik: String, ad: String, gruplar: [String]) async throws -> ImzaPaketi {
         let fm = FileManager.default, k = Self.klasor
         try fm.createDirectory(at: k, withIntermediateDirectories: true)
         let profil = k.appendingPathComponent(kimlik + ".mobileprovision"), kayitYolu = k.appendingPathComponent(kimlik + ".json")

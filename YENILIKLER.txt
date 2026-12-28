@@ -1,1 +1,1 @@
-Apple modülü kullanan projeler (SwiftUI, widget, Storyboard, Core Data) artık GitHub'daki Mac'te derleniyor. Projen kilitli gider, imza telefonunda atılır. Projeyi açıp bir kez ayarla.
+Zayıf bağlantıda Apple'a bağlanma yeniden deneniyor. İmza yarıda kalırsa proje yeniden Mac'e gönderilmiyor, kaldığı yerden sürüyor.
