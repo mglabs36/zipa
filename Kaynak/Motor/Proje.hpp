@@ -65,13 +65,13 @@ class ProjeCevirici {
         if (u == ".h" || u == ".hpp") { baslik.insert(goreli(p.parent_path())); return; }
         if (u == ".pch" || u == ".modulemap" || u == ".xcconfig" || u == ".entitlements" || u == ".gpx" || u == ".xctestplan" || u == ".docc" || u == ".playground" || u == ".xcodeproj" || u == ".xcworkspace") return;
         if (g == bilgiDosyasi || (evre.empty() && (ad == "Info.plist" || ad == ".gitignore" || u == ".md"))) return;
-        if (fs::is_directory(p, h)) { for (auto &x : fs::recursive_directory_iterator(p, h)) if (x.is_regular_file()) dosya[ad + "/" + x.path().lexically_relative(p).generic_string()] = goreli(x.path()); return; }
-        std::string yer = ad; for (auto &b : p.parent_path()) if (uzanti(b) == ".lproj") yer = b.string() + "/" + ad;
+        if (fs::is_directory(p, h)) { for (const auto &x : fs::recursive_directory_iterator(p, h)) if (x.is_regular_file()) dosya[ad + "/" + x.path().lexically_relative(p).generic_string()] = goreli(x.path()); return; }
+        std::string yer = ad; for (const auto &b : p.parent_path()) if (uzanti(b) == ".lproj") yer = b.string() + "/" + ad;
         dosya[yer] = g;
     }
     /// Xcode'un Assets.car dosyası yerine resimler tek tek uygulamaya konur; iOS bunları da adıyla bulur.
     void varlikAc(const fs::path &p) {
-        std::error_code h; for (auto &x : fs::recursive_directory_iterator(p, h)) {
+        std::error_code h; for (const auto &x : fs::recursive_directory_iterator(p, h)) {
             if (!x.is_directory()) continue; const std::string u = uzanti(x.path()), ad = x.path().stem().string(); const bool sim = u == ".appiconset", res = u == ".imageset";
             if (u == ".colorset") { not_("uyari", "Assets içindeki renkler henüz kullanılmıyor: " + ad); continue; }
             if (u == ".dataset" || u == ".symbolset") { not_("uyari", "Assets içindeki bu öğe henüz kullanılmıyor: " + ad); continue; }
@@ -84,10 +84,10 @@ class ProjeCevirici {
     }
     void klasorEkle(const fs::path &p, const std::vector<std::string> &haric, const std::vector<std::string> &dahil = {}, const std::string &evre = "") {
         std::error_code h; if (!fs::is_directory(p, h) || paketMi(uzanti(p))) { ekle(p, evre); return; }
-        std::vector<fs::path> ic; for (auto &x : fs::directory_iterator(p, h)) ic.push_back(x.path()); std::sort(ic.begin(), ic.end());
+        std::vector<fs::path> ic; for (const auto &x : fs::directory_iterator(p, h)) ic.push_back(x.path()); std::sort(ic.begin(), ic.end());
         std::function<void(const fs::path &)> gez = [&](const fs::path &x) {
             const std::string r = x.lexically_relative(p).generic_string(), ad = x.filename().string(); if (ad[0] == '.') return; for (auto &d : haric) if (uyar(d, r)) return;
-            if (fs::is_directory(x, h) && !paketMi(uzanti(x))) { std::vector<fs::path> v; for (auto &y : fs::directory_iterator(x, h)) v.push_back(y.path()); std::sort(v.begin(), v.end()); for (auto &y : v) gez(y); return; }
+            if (fs::is_directory(x, h) && !paketMi(uzanti(x))) { std::vector<fs::path> v; for (const auto &y : fs::directory_iterator(x, h)) v.push_back(y.path()); std::sort(v.begin(), v.end()); for (auto &y : v) gez(y); return; }
             if (!dahil.empty()) { bool b = false; for (auto &d : dahil) b |= uyar(d, r); if (!b) return; } ekle(x, evre); };
         for (auto &x : ic) gez(x);
     }
@@ -112,7 +112,7 @@ class ProjeCevirici {
         if (izinDosyasi.size() || t["entitlements"]["properties"].var()) izinNotu();
         if (t["info"]["properties"].var()) ekBilgi = t["info"]["properties"];
         auto liste = [](const Deger &x) { std::vector<std::string> v; for (auto &y : x.hepsi()) v.push_back(y.s); return v; };
-        auto kaynaklar = [&](const Deger &l, const std::string &evre) { for (auto &x : l.hepsi()) { const std::string yol = x.harita_mi() ? x["path"].s : x.s; if (yol.empty()) continue; const fs::path tam = d / ac(yol); std::error_code e; if (!fs::exists(tam, e) && x["optional"].s == "true") continue; const std::string b = x["buildPhase"].harita_mi() ? "resources" : x["buildPhase"].var() ? x["buildPhase"].s : evre; if (x["type"].s == "folder") { if (fs::is_directory(tam, e)) { for (auto &f : fs::recursive_directory_iterator(tam, e)) if (f.is_regular_file()) dosya[tam.filename().string() + "/" + f.path().lexically_relative(tam).generic_string()] = goreli(f.path()); } else ekle(tam, "resources"); continue; } klasorEkle(tam, liste(x["excludes"]), liste(x["includes"]), b); } };
+        auto kaynaklar = [&](const Deger &l, const std::string &evre) { for (auto &x : l.hepsi()) { const std::string yol = x.harita_mi() ? x["path"].s : x.s; if (yol.empty()) continue; const fs::path tam = d / ac(yol); std::error_code e; if (!fs::exists(tam, e) && x["optional"].s == "true") continue; const std::string b = x["buildPhase"].harita_mi() ? "resources" : x["buildPhase"].var() ? x["buildPhase"].s : evre; if (x["type"].s == "folder") { if (fs::is_directory(tam, e)) { for (const auto &f : fs::recursive_directory_iterator(tam, e)) if (f.is_regular_file()) dosya[tam.filename().string() + "/" + f.path().lexically_relative(tam).generic_string()] = goreli(f.path()); } else ekle(tam, "resources"); continue; } klasorEkle(tam, liste(x["excludes"]), liste(x["includes"]), b); } };
         kaynaklar(t["sources"], ""); kaynaklar(t["resources"], "resources");
         for (auto &x : t["dependencies"].hepsi()) {
             if (x["target"].var()) { const Deger &e = hedefler[x["target"].s]; const std::string tur = e["type"].s; if (tur.find("extension") != std::string::npos) not_("uyari", "Eklenti (widget gibi) şimdilik dahil edilmiyor: " + x["target"].s); else if (tur != "application") not_("olmaz", "Ayrı kütüphane hedefi henüz derlenemiyor: " + x["target"].s); }
@@ -168,7 +168,7 @@ public:
         if (flutter) c.not_("olmaz", "Flutter motoru telefonda derlenemez."); if (web) c.not_("olmaz", "Capacitor projesi: web kısmı için ayrı bir Swift kabuğu gerekir.");
         bool oldu; std::string tur; // project.yml varsa Xcode dosyası ondan üretilmiştir
         if (!yml.empty()) { c.kok = yml.parent_path(); tur = "XcodeGen"; oldu = c.yamlProje(yml); } else if (!xc.empty()) { c.kok = xc.parent_path(); tur = "Xcode"; oldu = c.xcodeProje(xc); }
-        else if (!ilkKod.empty()) { c.kok = ilkKod.parent_path(); fs::path tek = klasor; std::vector<fs::path> v; for (;;) { v.clear(); for (auto &x : fs::directory_iterator(tek, h)) if (x.path().filename().string()[0] != '.') v.push_back(x.path()); if (v.size() == 1 && fs::is_directory(v[0], h)) tek = v[0]; else break; } c.kok = c.dizin = tek; tur = "Kaynak klasörü"; c.varsayilanlar(tek.filename().string()); c.klasorEkle(tek, {}); oldu = true; }
+        else if (!ilkKod.empty()) { c.kok = ilkKod.parent_path(); fs::path tek = klasor; std::vector<fs::path> v; for (;;) { v.clear(); for (const auto &x : fs::directory_iterator(tek, h)) if (x.path().filename().string()[0] != '.') v.push_back(x.path()); if (v.size() == 1 && fs::is_directory(v[0], h)) tek = v[0]; else break; } c.kok = c.dizin = tek; tur = "Kaynak klasörü"; c.varsayilanlar(tek.filename().string()); c.klasorEkle(tek, {}); oldu = true; }
         else return hata("Zip içinde derlenecek Swift, Objective-C ya da C dosyası bulunamadı.");
         if (oldu && c.kaynak.empty()) { c.not_("olmaz", "Derlenecek kod dosyası bulunamadı."); }
         auto liste = [](const std::set<std::string> &k) { Deger l = Deger::liste(); for (auto &x : k) l.ekle(x); return l; };

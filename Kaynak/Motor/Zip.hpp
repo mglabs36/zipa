@@ -58,7 +58,7 @@ inline std::string zipAc(const std::string &yol, const std::string &hedef) {
         for (auto &c : ad) if (c == '\\') c = '/';
         if (ad.empty() || ad.rfind("__MACOSX/", 0) == 0 || ad.find(".DS_Store") != std::string::npos) continue;
         if (ad.find("/.git/") != std::string::npos || ad.rfind(".git/", 0) == 0) continue;
-        bool guvenli = ad[0] != '/'; for (auto &p : fs::path(ad)) if (p == "..") guvenli = false; if (!guvenli) return "Zip dosyası klasör dışına yazmaya çalışıyor, açılmadı: " + ad;
+        bool guvenli = ad[0] != '/'; for (const auto &p : fs::path(ad)) if (p == "..") guvenli = false; if (!guvenli) return "Zip dosyası klasör dışına yazmaya çalışıyor, açılmadı: " + ad;
         if ((nitelik >> 16 & 0170000) == 0120000) continue; // sembolik bağlar
         const fs::path y = fs::path(hedef) / ad; if (ad.back() == '/') { fs::create_directories(y, h); continue; }
         if (bayrak & 1) return "Zip dosyası şifreli. Şifresiz olarak yeniden sıkıştır.";
