@@ -1,1 +1,1 @@
-"Tek dosya kod yaz" ekranındaki kodun artık saklanıyor: ekrandan çıksan da Zipa kapansa da yerinde kalır. Örneğe dön düğmesi örnek kodu geri getirir.
+Telefona kurulum sırasında uygulama indirilirken bağlantının arada bir kopması düzeltildi.

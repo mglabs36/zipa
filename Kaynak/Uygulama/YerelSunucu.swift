@@ -290,7 +290,18 @@ final class YerelSunucu {
         var h = basliklar; if h["Content-Length"] == nil { h["Content-Length"] = "\(govde.count)" }; h["Connection"] = "close"; h["Cache-Control"] = "no-store"
         var v = Data(("HTTP/1.1 \(kod)\r\n" + h.map { "\($0.key): \($0.value)\r\n" }.joined() + "\r\n").utf8)
         if !bas { v.append(govde) }
-        c.send(content: v, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })
+        c.send(content: v, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] e in
+            guard e == nil, let self else { c.cancel(); return }
+            c.stateUpdateHandler = nil // yanıt bitti; bundan sonraki kapanış hata diye gösterilmesin
+            self.karsiKapatinca(c)
+        })
+    }
+    /// contentProcessed, verinin karşıya ulaştığını değil yalnızca sisteme verildiğini söyler. Hemen kapatmak indirmeyi yarıda
+    /// kesebildiği için karşı tarafın kapatması beklenir; hiç kapatmazsa baglan'daki süre sınırı kapatır.
+    private func karsiKapatinca(_ c: NWConnection) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] _, _, bitti, hata in
+            if bitti || hata != nil { c.cancel() } else if let self { self.karsiKapatinca(c) } else { c.cancel() }
+        }
     }
     private func yanitla(_ c: NWConnection, _ yontem: String, _ hedef: String, _ b: [String: String], _ govde: Data) {
         let bas = yontem == "HEAD"; var y = hedef.components(separatedBy: "?")[0]; let on = "/" + yol
