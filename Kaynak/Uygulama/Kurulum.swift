@@ -7,11 +7,13 @@ final class Kurulum: ObservableObject {
     @Published var gelenler: [GelenTelefon] = []
     @Published var hata = ""
     @Published private(set) var adres = ""
+    @Published private(set) var olaylar: [String] = []
     private let sunucu = YerelSunucu()
     private var gorev = UIBackgroundTaskIdentifier.invalid
 
     init() {
         sunucu.telefonGeldi = { t in Task { @MainActor [weak self] in if let self, !self.gelenler.contains(where: { $0.udid == t.udid }) { self.gelenler.append(t) } } }
+        sunucu.olay = { o in Task { @MainActor [weak self] in if let self, self.olaylar.last != o { self.olaylar = self.olaylar.suffix(11) + [o] } } }
         sunucu.hataOldu = { h in Task { @MainActor [weak self] in self?.hata = h } }
     }
     func ayarla(_ u: KurulacakUygulama?) { sunucu.uygulama = u }
@@ -29,7 +31,11 @@ final class Kurulum: ObservableObject {
     private func ac(_ u: URL?) { guard let u else { return }; sureBitti(); sureIste(); UIApplication.shared.open(u) }
 
     func sertifikaIndir() { if baslat(ag: false) { ac(URL(string: sunucu.httpKok + "/zipa.mobileconfig")) } }
-    func telefonaKur() { if baslat(ag: false) { ac(sunucu.kurulumBaglantisi) } }
+    func telefonaKur() {
+        olaylar = []
+        guard baslat(ag: false), let u = sunucu.kurulumBaglantisi else { return }
+        olaylar.append("iOS'a kurulum isteği gönderildi"); ac(u)
+    }
 }
 
 /// Bu telefona kurma: sertifika yalnızca ilk seferde istenir.
@@ -39,6 +45,7 @@ struct TelefonaKurEkrani: View {
     @Environment(\.dismiss) private var kapat
     @Environment(\.scenePhase) private var evre
     @State private var guven: Bool?
+    @State private var neden = ""
     @State private var basladi = false
 
     var body: some View {
@@ -58,14 +65,25 @@ struct TelefonaKurEkrani: View {
                     Section { Text("Ayarlar › Genel › Hakkında › **Sertifika Güven Ayarları**'nda **Zipa Kurulum**'u aç.") } header: { Text("3. Güven") } footer: {
                         Text("Bu adımlar yalnızca ilk seferde gerekir. Sertifika bu telefonda üretildi ve yalnızca ev ağı adreslerinde geçerli, internetteki siteler için kullanılamaz. Bitince Zipa'ya dön.")
                     }
+                    Section {
+                        Button("Yeniden denetle") { Task { await denetle() } }
+                        Button("Yine de kurmayı dene") { kurulum.telefonaKur() }
+                    } header: { Text("iOS'un yanıtı") } footer: { Text(neden) }
                 }
                 if !kurulum.hata.isEmpty { Text(kurulum.hata).foregroundStyle(.red) }
+                if !kurulum.olaylar.isEmpty {
+                    Section("Kurulum kaydı") { ForEach(Array(kurulum.olaylar.enumerated()), id: \.offset) { Text($0.element).font(.footnote.monospaced()) } }
+                }
             }
             .navigationTitle("Telefona kur")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) { AltDugme("Kapat") { kapat() } }
-            .task(id: evre) { if evre == .active { guven = await Task.detached { SunucuKimligi.guveniliyor() }.value } }
+            .task(id: evre) { if evre == .active { await denetle() } }
         }
+    }
+    private func denetle() async {
+        let h = await Task.detached { SunucuKimligi.guvenHatasi() }.value
+        neden = h ?? ""; guven = h == nil
     }
 }
 

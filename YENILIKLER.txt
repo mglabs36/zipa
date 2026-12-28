@@ -1,1 +1,1 @@
-Bilgisayarsız kurulum: Telefona kur ve Arkadaşına kur eklendi. Arkadaşının UDID'si karekodla alınıyor, telefonlar Zipa'dan ekleniyor.
+Telefona kur ekranı artık iOS'un sertifikaya neden güvenmediğini ve kurulumun hangi adımda takıldığını gösteriyor.

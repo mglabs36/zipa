@@ -79,13 +79,20 @@ enum SunucuKimligi {
         throw Hata("Sunucu kimliği hazırlanamadı.")
     }
 
-    /// Kök sertifika bu telefonda yüklenip güvenilir yapılmış mı?
-    static func guveniliyor() -> Bool {
-        guard let k = try? olustur(ipler: [[127, 0, 0, 1]]) else { return false }
-        var t: SecTrust?
-        SecTrustCreateWithCertificates([k.yaprak, k.kok] as CFArray, SecPolicyCreateSSL(true, "127.0.0.1" as CFString), &t)
-        return t.map { SecTrustEvaluateWithError($0, nil) } ?? false
+    /// Kök sertifika bu telefonda yüklenip güvenilir yapılmışsa nil, değilse iOS'un verdiği neden.
+    static func guvenHatasi() -> String? {
+        do {
+            let k = try olustur(ipler: [[127, 0, 0, 1]])
+            var t: SecTrust?; var h: CFError?
+            SecTrustCreateWithCertificates([k.yaprak, k.kok] as CFArray, SecPolicyCreateSSL(true, "127.0.0.1" as CFString), &t)
+            guard let t else { return "Sertifika denetlenemedi." }
+            if SecTrustEvaluateWithError(t, &h) { return nil }
+            let e = h.map { $0 as Error as NSError }
+            let alt = (e?.userInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription
+            return "\(e?.localizedDescription ?? "Güvenilmiyor") (\(e?.code ?? 0))" + (alt.map { "\n\($0)" } ?? "")
+        } catch { return error.localizedDescription }
     }
+    static func guveniliyor() -> Bool { guvenHatasi() == nil }
 
     /// Kök sertifikayı yükleyen profil
     static func profil() throws -> Data {
@@ -111,6 +118,8 @@ final class YerelSunucu {
     private var agAcik = false
     var telefonGeldi: ((GelenTelefon) -> Void)?
     var hataOldu: ((String) -> Void)?
+    /// Kurulumun hangi adımda olduğunu gösterir
+    var olay: ((String) -> Void)?
     var uygulama: KurulacakUygulama? {
         get { kilit.lock(); defer { kilit.unlock() }; return _uygulama }
         set { kilit.lock(); _uygulama = newValue; kilit.unlock() }
@@ -161,6 +170,13 @@ final class YerelSunucu {
     // MARK: bağlantılar
     private func baglan(_ c: NWConnection) {
         if !agAcik, case .hostPort(let h, _) = c.endpoint, !"\(h)".hasPrefix("127."), !"\(h)".hasPrefix("::ffff:127."), "\(h)" != "::1" { c.cancel(); return }
+        c.stateUpdateHandler = { [weak self] s in
+            switch s {
+            case .failed(let e): self?.olay?("Bağlantı kesildi: \(e.localizedDescription)"); c.cancel()
+            case .waiting(let e): self?.olay?("Bağlantı kurulamadı: \(e.localizedDescription)"); c.cancel()
+            default: break
+            }
+        }
         c.start(queue: sira)
         sira.asyncAfter(deadline: .now() + 300) { c.cancel() }
         al(c, Data())
@@ -208,17 +224,19 @@ final class YerelSunucu {
         case ("", _), ("/", _): sayfa(c, Self.anaSayfa(ad: uygulama?.ad, kurulum: Self.itms(httpsKok), https: httpsKok, http: httpKok), bas)
         case ("/tamam", _): sayfa(c, "<h1>Telefonun tanındı ✓</h1><p>Zipa'yı kullanan arkadaşın seni eklesin. Ekledikten sonra ilk sayfaya dönüp <b>Uygulamayı yükle</b>'ye bas.</p><a class=d href=\"\(httpKok)\">İlk sayfaya dön</a>", bas)
         case ("/zipa.mobileconfig", _):
-            if let p = try? SunucuKimligi.profil() { gonder(c, "200 OK", ["Content-Type": ayar], p, bas: bas) } else { gonder(c, "500 Internal Server Error") }
+            if let p = try? SunucuKimligi.profil() { olay?("Sertifika indirildi"); gonder(c, "200 OK", ["Content-Type": ayar], p, bas: bas) } else { gonder(c, "500 Internal Server Error") }
         case ("/tani.mobileconfig", _):
             let p: [String: Any] = ["PayloadType": "Profile Service", "PayloadVersion": 1, "PayloadIdentifier": "com.mglabs.zipa.tani", "PayloadUUID": UUID().uuidString, "PayloadDisplayName": "Zipa: telefonu tanıt", "PayloadOrganization": "MGLabs",
                                     "PayloadDescription": "Telefonunun UDID'sini arkadaşının Zipa uygulamasına gönderir. Telefonunda hiçbir şey bırakmaz.", "PayloadContent": ["URL": httpsKok + "/telefon", "DeviceAttributes": ["UDID", "PRODUCT", "VERSION", "DEVICE_NAME"]] as [String: Any]]
             gonder(c, "200 OK", ["Content-Type": ayar], (try? PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)) ?? Data(), bas: bas)
         case ("/kur.plist", _):
             guard let u = uygulama else { gonder(c, "404 Not Found"); return }
+            olay?("iOS kurulum bilgisini aldı")
             let p: [String: Any] = ["items": [["assets": [["kind": "software-package", "url": httpsKok + "/uygulama.ipa"]], "metadata": ["bundle-identifier": u.kimlik, "bundle-version": "1.0", "kind": "software", "title": u.ad]] as [String: Any]]]
             gonder(c, "200 OK", ["Content-Type": "text/xml"], (try? PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)) ?? Data(), bas: bas)
         case ("/uygulama.ipa", _):
             guard let u = uygulama, let d = try? Data(contentsOf: u.ipa, options: .mappedIfSafe) else { gonder(c, "404 Not Found"); return }
+            olay?("iOS uygulamayı indiriyor (\(yontem))")
             var h = ["Content-Type": "application/octet-stream", "Accept-Ranges": "bytes"]
             if let r = b["range"], r.hasPrefix("bytes=") {
                 let p = r.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
