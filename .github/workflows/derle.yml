@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: { group: zipa, cancel-in-progress: false }
+concurrency: { group: zipa, cancel-in-progress: true }
 env:
   LLVM: "19.1.7"
   MOTOR: "motor-llvm-19.1.7-1"
@@ -61,6 +61,7 @@ jobs:
     needs: [denetim, motor]
     if: ${{ !cancelled() && needs.denetim.result == 'success' && (needs.motor.result == 'success' || needs.motor.result == 'skipped') }}
     runs-on: macos-26-intel
+    timeout-minutes: 25
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4

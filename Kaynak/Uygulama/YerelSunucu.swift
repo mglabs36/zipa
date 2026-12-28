@@ -137,7 +137,11 @@ final class YerelSunucu {
     /// iOS, kurulum bilgisini (manifest) telefonun kendi adresinden almayı reddeder ("The manifest URL isn't external").
     /// Bu telefona kurarken bilgi dosyası dışarıdan, uygulamanın kendisi 127.0.0.1'den gelir.
     static func disBilgi(_ kimlik: String, http: Bool) -> URL { URL(string: "https://raw.githubusercontent.com/mglabs36/zipa/gh-pages/yerel/\(kimlik)\(http ? "-http" : "").plist")! }
-    static func itms(_ bilgi: String) -> String { "itms-services://?action=download-manifest&url=" + bilgi.addingPercentEncoding(withAllowedCharacters: .alphanumerics.intersection(.init(charactersIn: Unicode.Scalar(0)..<Unicode.Scalar(128))))! }
+    private static let guvenliHarfler = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+    static func itms(_ bilgi: String) -> String {
+        let kodlu: String = bilgi.addingPercentEncoding(withAllowedCharacters: guvenliHarfler) ?? ""
+        return "itms-services://?action=download-manifest&url=" + kodlu
+    }
 
     /// Wi-Fi ya da kişisel erişim noktası adresi
     static func agAdresi() -> String? {
