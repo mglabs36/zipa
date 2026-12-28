@@ -20,6 +20,8 @@ func dur(_ m: String) -> Never { print("::error::Sunucu denemesi: \(m)"); exit(1
             let (a, _) = try await al(s.httpKok); guard String(decoding: a, as: UTF8.self).contains("Çiçek &amp; &lt;Böcek&gt;") else { dur("sayfa") }
             let (m, _) = try await al(s.httpsKok + "/kur.plist"); guard String(decoding: m, as: UTF8.self).contains("com.a.b") else { dur("manifest") }
             let (t, tc) = try await al(s.httpsKok + "/uygulama.ipa"); guard t == icerik, tc.statusCode == 200 else { dur("ipa") }
+            // bağlantı erken kapatılırsa indirme yaklaşık yüzde bir ihtimalle kopar; bu yüzden çok kez denenir
+            for i in 1...200 { let (d, _) = try await al(s.httpsKok + "/uygulama.ipa"); guard d == icerik else { dur("ipa \(i). indirmede eksik") } }
             for k in ["https://127.0.0.1:8443", "http://127.0.0.1:8017"] { let (d, _) = try await al(k + "/yerel/uygulama.ipa"); guard d == icerik else { dur("yerel yol \(k)") } }
             guard YerelSunucu.itms("https://a.b/ç.plist?x=1") == "itms-services://?action=download-manifest&url=https%3A%2F%2Fa%2Eb%2F%C3%A7%2Eplist%3Fx%3D1" else { dur("bağlantı \(YerelSunucu.itms("https://a.b/ç.plist?x=1"))") }
             let (p, pc) = try await al(s.httpsKok + "/uygulama.ipa", ["Range": "bytes=1000-1999"]); guard pc.statusCode == 206, p == icerik[1000..<2000] else { dur("parça") }
