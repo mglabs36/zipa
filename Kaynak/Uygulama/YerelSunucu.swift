@@ -53,6 +53,13 @@ enum SunucuKimligi {
 
     /// Verilen adresler için sunucu kimliği
     static func olustur(ipler: [[UInt8]]) throws -> (kimlik: SecIdentity, yaprak: SecCertificate, kok: SecCertificate) {
+        kilit.lock(); defer { kilit.unlock() }
+        if let h = hazir, h.ipler == ipler { return h.k }
+        let k = try uret(ipler: ipler); hazir = (ipler, k); return k
+    }
+    private static let kilit = NSLock()
+    private static var hazir: (ipler: [[UInt8]], k: (kimlik: SecIdentity, yaprak: SecCertificate, kok: SecCertificate))?
+    private static func uret(ipler: [[UInt8]]) throws -> (kimlik: SecIdentity, yaprak: SecCertificate, kok: SecCertificate) {
         let k = try kok()
         let tag = Data(etiket.utf8)
         var o: CFTypeRef?, ozel: SecKey
@@ -143,11 +150,15 @@ final class YerelSunucu {
         return b["en0"] ?? b.keys.filter { $0.hasPrefix("bridge") }.sorted().first.flatMap { b[$0] }
     }
 
+    /// Sunucuyu açar ve gerçekten yanıt verdiğini gördükten sonra döner.
     /// ag: true ise aynı ağdaki telefonlar da bağlanabilir, false ise yalnızca bu telefon.
-    func baslat(ag: Bool) throws {
-        durdur()
-        adres = "127.0.0.1"; agAcik = ag
-        if ag { guard let a = Self.agAdresi() else { throw SunucuKimligi.Hata("Wi-Fi bağlantısı yok. İki telefonu da aynı Wi-Fi'a bağla ya da Kişisel Erişim Noktası'nı aç.") }; adres = a }
+    func baslat(ag: Bool) async throws {
+        var yeni = "127.0.0.1"
+        if ag { guard let a = Self.agAdresi() else { throw SunucuKimligi.Hata("Wi-Fi bağlantısı yok. İki telefonu da aynı Wi-Fi'a bağla ya da Kişisel Erişim Noktası'nı aç.") }; yeni = a }
+        // açık ve çalışan sunucuya dokunma
+        if !dinleyiciler.isEmpty, ag == agAcik, yeni == adres, await kendiniDene() == nil { return }
+        await kapat()
+        adres = yeni; agAcik = ag
         var ipler: [[UInt8]] = [[127, 0, 0, 1]]
         if ag { ipler.append(adres.split(separator: ".").compactMap { UInt8($0) }) }
         guard ipler.allSatisfy({ $0.count == 4 }) else { throw SunucuKimligi.Hata("Ağ adresi okunamadı.") }
@@ -159,20 +170,80 @@ final class YerelSunucu {
         for (par, kapi) in [(NWParameters(tls: nil, tcp: .init()), Self.httpKapi), (NWParameters(tls: tls, tcp: .init()), Self.httpsKapi)] {
             par.allowLocalEndpointReuse = true
             let d = try NWListener(using: par, on: NWEndpoint.Port(rawValue: kapi)!)
-            d.newConnectionHandler = { [weak self] c in self?.baglan(c) }
-            d.stateUpdateHandler = { [weak self] s in if case .failed(let e) = s { self?.hataOldu?("Kurulum sunucusu açılamadı: \(e.localizedDescription)") } }
-            d.start(queue: sira); dinleyiciler.append(d)
+            d.newConnectionHandler = { [weak self] c in self?.baglan(c, https: kapi == Self.httpsKapi) }
+            dinleyiciler.append(d)
+            if let h = await ac(d) { await kapat(); throw SunucuKimligi.Hata("Kurulum sunucusu açılamadı: \(h)") }
         }
+        if let h = await kendiniDene() { await kapat(); throw SunucuKimligi.Hata("Kurulum sunucusu yanıt vermiyor: \(h)") }
+    }
+    /// Bir işi en çok bir kez sonuçlandırır.
+    private final class Tek<T> {
+        private var c: CheckedContinuation<T, Never>?; private let k = NSLock()
+        init(_ c: CheckedContinuation<T, Never>) { self.c = c }
+        func bitir(_ v: T) { k.lock(); let x = c; c = nil; k.unlock(); x?.resume(returning: v) }
+    }
+    private func ac(_ d: NWListener) async -> String? {
+        await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+            let t = Tek(c)
+            d.stateUpdateHandler = { [weak self] s in
+                switch s {
+                case .ready: t.bitir(nil)
+                case .failed(let e): t.bitir(e.localizedDescription); self?.hataOldu?("Kurulum sunucusu kapandı: \(e.localizedDescription)")
+                default: break
+                }
+            }
+            d.start(queue: sira)
+            sira.asyncAfter(deadline: .now() + 5) { t.bitir("zaman aşımı") }
+        }
+    }
+    private func kapat() async {
+        let l = dinleyiciler; dinleyiciler = []
+        for d in l {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let t = Tek(c)
+                d.stateUpdateHandler = { s in if case .cancelled = s { t.bitir(()) } }
+                d.cancel()
+                sira.asyncAfter(deadline: .now() + 1) { t.bitir(()) }
+            }
+        }
+    }
+    /// iOS'un yapacağı bağlantının aynısını Zipa kendisi yapar. Sorun yoksa nil.
+    func kendiniDene() async -> String? {
+        guard let kok = try? SunucuKimligi.kok(), let kc = SecCertificateCreateWithData(nil, kok.sertifika as CFData) else { return "sertifika okunamadı" }
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, g, bitti in
+            let t = sec_trust_copy_ref(g).takeRetainedValue()
+            SecTrustSetAnchorCertificates(t, [kc] as CFArray); bitti(SecTrustEvaluateWithError(t, nil))
+        }, sira)
+        let c = NWConnection(host: NWEndpoint.Host(adres), port: NWEndpoint.Port(rawValue: Self.httpsKapi)!, using: NWParameters(tls: tls, tcp: .init()))
+        let istek = Data("GET /\(yol)/saglik HTTP/1.1\r\nHost: \(adres)\r\n\r\n".utf8)
+        let h = await withCheckedContinuation { (k: CheckedContinuation<String?, Never>) in
+            let t = Tek(k)
+            c.stateUpdateHandler = { s in
+                switch s {
+                case .ready:
+                    c.send(content: istek, completion: .contentProcessed { e in if let e { t.bitir(e.localizedDescription) } })
+                    c.receive(minimumIncompleteLength: 12, maximumLength: 4096) { d, _, _, e in
+                        t.bitir(d.map { String(decoding: $0, as: UTF8.self).hasPrefix("HTTP/1.1 200") } == true ? nil : e?.localizedDescription ?? "beklenmeyen yanıt")
+                    }
+                case .failed(let e), .waiting(let e): t.bitir(e.localizedDescription)
+                default: break
+                }
+            }
+            c.start(queue: sira)
+            sira.asyncAfter(deadline: .now() + 5) { t.bitir("zaman aşımı") }
+        }
+        c.cancel(); return h
     }
     func durdur() { dinleyiciler.forEach { $0.cancel() }; dinleyiciler = [] }
     deinit { durdur() }
 
     // MARK: bağlantılar
-    private func baglan(_ c: NWConnection) {
+    private func baglan(_ c: NWConnection, https: Bool) {
         if !agAcik, case .hostPort(let h, _) = c.endpoint, !"\(h)".hasPrefix("127."), !"\(h)".hasPrefix("::ffff:127."), "\(h)" != "::1" { c.cancel(); return }
         c.stateUpdateHandler = { [weak self] s in
             switch s {
-            case .failed(let e): self?.olay?("Bağlantı kesildi: \(e.localizedDescription)"); c.cancel()
+            case .failed(let e): self?.olay?((https ? "HTTPS bağlantısı reddedildi: " : "Bağlantı kesildi: ") + "\(e)"); c.cancel()
             case .waiting(let e): self?.olay?("Bağlantı kurulamadı: \(e.localizedDescription)"); c.cancel()
             default: break
             }
@@ -229,6 +300,7 @@ final class YerelSunucu {
             let p: [String: Any] = ["PayloadType": "Profile Service", "PayloadVersion": 1, "PayloadIdentifier": "com.mglabs.zipa.tani", "PayloadUUID": UUID().uuidString, "PayloadDisplayName": "Zipa: telefonu tanıt", "PayloadOrganization": "MGLabs",
                                     "PayloadDescription": "Telefonunun UDID'sini arkadaşının Zipa uygulamasına gönderir. Telefonunda hiçbir şey bırakmaz.", "PayloadContent": ["URL": httpsKok + "/telefon", "DeviceAttributes": ["UDID", "PRODUCT", "VERSION", "DEVICE_NAME"]] as [String: Any]]
             gonder(c, "200 OK", ["Content-Type": ayar], (try? PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)) ?? Data(), bas: bas)
+        case ("/saglik", _): gonder(c, "200 OK", [:], Data("tamam".utf8), bas: bas)
         case ("/kur.plist", _):
             guard let u = uygulama else { gonder(c, "404 Not Found"); return }
             olay?("iOS kurulum bilgisini aldı")

@@ -17,8 +17,8 @@ final class Kurulum: ObservableObject {
         sunucu.hataOldu = { h in Task { @MainActor [weak self] in self?.hata = h } }
     }
     func ayarla(_ u: KurulacakUygulama?) { sunucu.uygulama = u }
-    @discardableResult func baslat(ag: Bool) -> Bool {
-        do { try sunucu.baslat(ag: ag); hata = ""; adres = ag ? sunucu.httpKok : ""; return true } catch { hata = error.localizedDescription; adres = ""; return false }
+    @discardableResult func baslat(ag: Bool) async -> Bool {
+        do { try await sunucu.baslat(ag: ag); hata = ""; adres = ag ? sunucu.httpKok : ""; return true } catch { hata = error.localizedDescription; adres = ""; return false }
     }
     func durdur() { sunucu.durdur(); adres = "" }
 
@@ -30,10 +30,11 @@ final class Kurulum: ObservableObject {
     private func sureBitti() { if gorev != .invalid { UIApplication.shared.endBackgroundTask(gorev); gorev = .invalid } }
     private func ac(_ u: URL?) { guard let u else { return }; sureBitti(); sureIste(); UIApplication.shared.open(u) }
 
-    func sertifikaIndir() { if baslat(ag: false) { ac(URL(string: sunucu.httpKok + "/zipa.mobileconfig")) } }
-    func telefonaKur() {
+    func sertifikaIndir() async { if await baslat(ag: false) { ac(URL(string: sunucu.httpKok + "/zipa.mobileconfig")) } }
+    func telefonaKur() async {
         olaylar = []
-        guard baslat(ag: false), let u = sunucu.kurulumBaglantisi else { return }
+        guard await baslat(ag: false), let u = sunucu.kurulumBaglantisi else { return }
+        olaylar.append("Sunucu çalışıyor")
         olaylar.append("iOS'a kurulum isteği gönderildi"); ac(u)
     }
 }
@@ -55,11 +56,11 @@ struct TelefonaKurEkrani: View {
                 case nil: HStack { ProgressView(); Text("Denetleniyor…").foregroundStyle(.secondary) }
                 case true?:
                     Section {
-                        Button { kurulum.telefonaKur(); basladi = true } label: { Label("\(ad) uygulamasını kur", systemImage: "arrow.down.app.fill") }
+                        Button { Task { await kurulum.telefonaKur() }; basladi = true } label: { Label("\(ad) uygulamasını kur", systemImage: "arrow.down.app.fill") }
                     } footer: { Text(basladi ? "Yükle'ye bastıktan sonra ana ekrana dön, kurulum orada biter. Zipa'yı kapatma." : "iOS onay isteyecek.") }
                 case false?:
                     Section {
-                        Button { kurulum.sertifikaIndir() } label: { Label("Sertifikayı indir", systemImage: "square.and.arrow.down") }
+                        Button { Task { await kurulum.sertifikaIndir() } } label: { Label("Sertifikayı indir", systemImage: "square.and.arrow.down") }
                     } header: { Text("1. İndir") } footer: { Text("Safari açılır, izin ver.") }
                     Section { Text("Ayarlar'ı aç, en üstteki **Profil İndirildi**'ye gir ve **Yükle**'ye bas.") } header: { Text("2. Yükle") }
                     Section { Text("Ayarlar › Genel › Hakkında › **Sertifika Güven Ayarları**'nda **Zipa Kurulum**'u aç.") } header: { Text("3. Güven") } footer: {
@@ -67,7 +68,7 @@ struct TelefonaKurEkrani: View {
                     }
                     Section {
                         Button("Yeniden denetle") { Task { await denetle() } }
-                        Button("Yine de kurmayı dene") { kurulum.telefonaKur() }
+                        Button("Yine de kurmayı dene") { Task { await kurulum.telefonaKur() } }
                     } header: { Text("iOS'un yanıtı") } footer: { Text(neden) }
                 }
                 if !kurulum.hata.isEmpty { Text(kurulum.hata).foregroundStyle(.red) }
@@ -117,7 +118,7 @@ struct ArkadasEkrani: View {
                         }
                     } footer: { Text("Arkadaşın aynı Wi-Fi'a bağlanıp bunu iPhone kamerasıyla okutsun, açılan sayfadaki adımları yapsın. Bu ekranı açık tut.") }
                 }
-                if !kurulum.hata.isEmpty { Section { Text(kurulum.hata).foregroundStyle(.red); Button("Yeniden dene") { kurulum.baslat(ag: true) } } }
+                if !kurulum.hata.isEmpty { Section { Text(kurulum.hata).foregroundStyle(.red); Button("Yeniden dene") { Task { await kurulum.baslat(ag: true) } } } }
                 Section("Gelen telefonlar") {
                     if kurulum.gelenler.isEmpty { Text("Henüz telefon gelmedi.").foregroundStyle(.secondary) }
                     ForEach(kurulum.gelenler) { t in
@@ -135,7 +136,7 @@ struct ArkadasEkrani: View {
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) { AltDugme("Kapat") { kapat() } }
             .telefonEkleOnayi($eklenecek) { t, ad in ekle(t, ad) }
-            .task(id: evre) { if evre == .active { kurulum.baslat(ag: true) } }
+            .task(id: evre) { if evre == .active { await kurulum.baslat(ag: true) } }
             .onChange(of: derleyici.durum) { d in
                 if case .bitti = d { calisiyor = false; mesaj = derleyici.kurulacak == nil ? "" : "Hazır. Arkadaşın şimdi sayfadaki Uygulamayı yükle düğmesine basabilir."; kurulum.ayarla(derleyici.kurulacak) }
                 if d == .hata { calisiyor = false; hata = true; mesaj = derleyici.gunluk }

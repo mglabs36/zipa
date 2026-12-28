@@ -9,7 +9,8 @@ func dur(_ m: String) -> Never { print("::error::Sunucu denemesi: \(m)"); exit(1
             let ipa = URL(fileURLWithPath: "/tmp/deneme.ipa"); let icerik = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }); try icerik.write(to: ipa)
             let s = YerelSunucu(); s.uygulama = .init(ipa: ipa, ad: "Çiçek & <Böcek>", kimlik: "com.a.b"); s.hataOldu = { dur($0) }
             var gelen: GelenTelefon?; s.telefonGeldi = { gelen = $0 }
-            try s.baslat(ag: false); try await Task.sleep(nanoseconds: 1_000_000_000)
+            try await s.baslat(ag: false)
+            for _ in 0..<5 { s.durdur(); try await s.baslat(ag: false); if let h = await s.kendiniDene() { dur("yeniden açılış: \(h)") } }
             if SunucuKimligi.guveniliyor() { dur("yüklenmemiş sertifikaya güvenildi") }
             let o = URLSession(configuration: .ephemeral, delegate: Guven(kok: SecCertificateCreateWithData(nil, try SunucuKimligi.kok().sertifika as CFData)!), delegateQueue: nil)
             func al(_ y: String, _ h: [String: String] = [:], _ g: Data? = nil) async throws -> (Data, HTTPURLResponse) {
