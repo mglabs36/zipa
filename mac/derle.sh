@@ -8,7 +8,8 @@ ditto -x -k "$1" "$IS" 2>/dev/null || unzip -qo "$1" -d "$IS"
 T="$IS/zipa.json"; al() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$T" "$1"; }
 KOK="$IS/kaynak/$(al kok)"; TUR="$(al tur)"; HEDEF="$(al hedef)"; cd "$KOK"
 find "$IS/kaynak" -name '*.sh' -exec chmod +x {} +
-ZIPA_SURUM="$(al secilenSurum)"; [ -n "$ZIPA_SURUM" ] || ZIPA_SURUM="$(al surum)"; export ZIPA_SURUM ZIPA_PROJE="$KOK"
+ZIPA_SURUM="$(al secilenSurum)"; [ -n "$ZIPA_SURUM" ] || ZIPA_SURUM="$(al surum)"; ZIPA_KIMLIK="$(al secilenKimlik)"; [ -n "$ZIPA_KIMLIK" ] || ZIPA_KIMLIK="$(al kimlik)"
+export ZIPA_SURUM ZIPA_KIMLIK ZIPA_PROJE="$KOK"
 # Projenin kendi hazırlık adımı: zipa-once.sh derlemeden önce, zipa-sonra.sh ($APP ile) derlemeden sonra çalışır
 adim() { local F; F=$(find "$IS/kaynak" -maxdepth 4 -name "$1" -not -path '*/node_modules/*' | head -1); [ -n "$F" ] || return 0; echo "== $1"; (cd "$(dirname "$F")" && bash "./$1") || { echo "HATA: $1 yarıda kaldı"; exit 1; }; }
 XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true); [ -z "$XC" ] || export DEVELOPER_DIR="$XC/Contents/Developer"
