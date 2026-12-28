@@ -1,0 +1,37 @@
+name: Swift motoru
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/swift-motor.yml', 'araclar/swift-motor-yap.sh']
+permissions:
+  contents: write
+concurrency: { group: swift-motor, cancel-in-progress: true }
+env:
+  SWIFT: "6.3.3"
+  MOTOR: "motor-swift-6.3.3-1"
+jobs:
+  swift-motor:
+    runs-on: macos-15
+    timeout-minutes: 350
+    env: { GH_TOKEN: "${{ github.token }}", CCACHE_DIR: "${{ github.workspace }}/.ccache", CCACHE_MAXSIZE: "3G" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: { path: .ccache, key: "swift-ccache-${{ github.run_id }}", restore-keys: "swift-ccache-" }
+      - name: Swift derleyicisini iPhone için üret
+        run: |
+          brew install ninja ccache >/dev/null 2>&1 || true
+          xcodebuild -version | head -1; df -h . | tail -1
+          if ! bash araclar/swift-motor-yap.sh "$SWIFT" > motor.log 2>&1; then
+            { echo "SON SATIRLAR"; tail -25 motor.log; echo; echo "HATALAR"; grep -nE -A4 'error:|CMake Error|FAILED:' motor.log | cut -c1-400 | head -90; } | python3 -c 'import sys;print("::error::"+sys.stdin.read()[:30000].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+            exit 1
+          fi
+          tail -3 motor.log; ccache -s | head -6
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: .ccache, key: "swift-ccache-${{ github.run_id }}" }
+      - name: Motoru sakla
+        run: |
+          tar -czf motor.tar.gz motor; ls -lh motor.tar.gz
+          gh release create "$MOTOR" motor.tar.gz --prerelease --title "Swift derleyici motoru ($SWIFT)" --notes "Zipa derlenirken kullanılan hazır Swift, Clang ve LLD kütüphaneleri. Kurulacak bir uygulama değildir. Swift ve LLVM, Apache 2.0 lisansıyla dağıtılır."
+          echo "::notice::Swift motoru hazır: $(ls -lh motor/lib | tail -1)"

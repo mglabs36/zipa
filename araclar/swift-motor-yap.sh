@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Swift derleyicisini (Clang ve LLD ile birlikte) iPhone için tek statik kütüphane hâline getirir. macOS + Xcode gerekir. Sonuç: motor/
+# İlk aşama: derleyicinin yalnızca C++ bölümü. Swift ile yazılmış bölümler (makrolar, ek iyileştirmeler) kapalı.
+set -euo pipefail
+S="$1"; KOK="$PWD"; T="$PWD/insa"; mkdir -p "$T" "$KOK/motor/lib" "$KOK/motor/include"
+al() { [ -d "$T/$2" ] || { mkdir -p "$T/$2"; curl -fsSL --retry 5 "https://github.com/swiftlang/$1/archive/refs/tags/swift-$S-RELEASE.tar.gz" | tar -xz -C "$T/$2" --strip-components 1; }; }
+al llvm-project llvm-project; al swift swift; al swift-cmark cmark
+ORTAK=(-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel "-DLLVM_ENABLE_PROJECTS=clang;lld" -DLLVM_TARGETS_TO_BUILD=AArch64
+  -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF
+  -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF
+  -DLLVM_ENABLE_FFI=OFF -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_ENABLE_PLUGINS=OFF -DCLANG_PLUGIN_SUPPORT=OFF
+  -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DLLVM_CCACHE_BUILD=ON)
+cmake -S "$T/llvm-project/llvm" -B "$T/mac" "${ORTAK[@]}"
+ninja -C "$T/mac" llvm-tblgen clang-tblgen
+cmake -S "$T/llvm-project/llvm" -B "$T/ios" "${ORTAK[@]}" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_MACOSX_BUNDLE=OFF \
+  -DLLVM_HOST_TRIPLE=arm64-apple-ios16.0 -DLLVM_DEFAULT_TARGET_TRIPLE=arm64-apple-ios16.0 \
+  -DLLVM_NATIVE_TOOL_DIR="$T/mac/bin" -DLLVM_TABLEGEN="$T/mac/bin/llvm-tblgen" -DCLANG_TABLEGEN="$T/mac/bin/clang-tblgen" \
+  -DLLVM_BUILD_TOOLS=OFF -DLLVM_BUILD_UTILS=OFF -DCLANG_BUILD_TOOLS=OFF -DLLD_BUILD_TOOLS=OFF \
+  "-DLLVM_EXTERNAL_PROJECTS=cmark;swift" -DLLVM_EXTERNAL_CMARK_SOURCE_DIR="$T/cmark" -DLLVM_EXTERNAL_SWIFT_SOURCE_DIR="$T/swift" \
+  -DSWIFT_PATH_TO_CMARK_SOURCE="$T/cmark" \
+  -DSWIFT_ENABLE_SWIFT_IN_SWIFT=OFF -DSWIFT_BUILD_SWIFT_SYNTAX=OFF -DSWIFT_BUILD_REGEX_PARSER_IN_COMPILER=OFF \
+  -DSWIFT_HOST_VARIANT=iphoneos -DSWIFT_HOST_VARIANT_SDK=IOS -DSWIFT_HOST_VARIANT_ARCH=arm64 -DSWIFT_SDKS=IOS -DSWIFT_DARWIN_SUPPORTED_ARCHS=arm64 \
+  -DSWIFT_DARWIN_DEPLOYMENT_VERSION_IOS=16.0 \
+  -DSWIFT_BUILD_DYNAMIC_STDLIB=OFF -DSWIFT_BUILD_STATIC_STDLIB=OFF -DSWIFT_BUILD_DYNAMIC_SDK_OVERLAY=OFF -DSWIFT_BUILD_STATIC_SDK_OVERLAY=OFF \
+  -DSWIFT_BUILD_REMOTE_MIRROR=OFF -DSWIFT_BUILD_SOURCEKIT=OFF -DSWIFT_INCLUDE_TESTS=OFF -DSWIFT_INCLUDE_DOCS=OFF -DSWIFT_INCLUDE_BENCHMARKS=OFF \
+  -DSWIFT_STDLIB_SUPPORT_BACK_DEPLOYMENT=OFF
+[ "${2:-}" = ayar ] && exit 0
+ninja -C "$T/ios" -k 40 swiftFrontendTool clangCodeGen clangFrontend lldCommon lldMachO LLVMAArch64CodeGen LLVMAArch64AsmParser clang-resource-headers
+libtool -static -no_warning_for_no_symbols -o "$KOK/motor/lib/libZipaMotor.a" "$T"/ios/lib/*.a
+for D in "$T"/llvm-project/{llvm,clang,lld}/include "$T"/ios/include "$T"/ios/tools/clang/include "$T/swift/include" "$T/ios/tools/swift/include"; do
+  rsync -a --prune-empty-dirs --include='*/' --include='*.h' --include='*.def' --include='*.inc' --exclude='*' "$D/" "$KOK/motor/include/"
+done
+cp -R "$T"/ios/lib/clang/*/include "$KOK/motor/clang-include"
+cp "$T/llvm-project/llvm/LICENSE.TXT" "$KOK/motor/LLVM-LISANS.txt"; cp "$T/swift/LICENSE.txt" "$KOK/motor/SWIFT-LISANS.txt"
+ls -lh "$KOK/motor/lib"

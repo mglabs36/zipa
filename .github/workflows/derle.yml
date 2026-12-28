@@ -2,7 +2,7 @@ name: Zipa derle
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', '.github/workflows/swift-motor.yml', 'araclar/swift-motor-yap.sh']
   workflow_dispatch:
 permissions:
   contents: write
