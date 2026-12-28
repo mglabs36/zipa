@@ -11,33 +11,9 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Sürüm ve motor
-        run: |
-          echo "VERSION=0.1.${{ github.run_id }}" >> "$GITHUB_ENV"
-          gh release download "$MOTOR" -p motor.tar.gz && tar -xzf motor.tar.gz
-          cp motor/LLVM-LISANS.txt MiniSDK/
-          gh release download "$KAYNAK" -p swift-kaynak.tar.gz && tar -xzf swift-kaynak.tar.gz -C MiniSDK
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
-      - name: Derle
-        run: |
-          if ! xcodebuild -project Zipa.xcodeproj -scheme Zipa -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath insa \
-            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_id }}" CODE_SIGNING_ALLOWED=NO build > derleme.log 2>&1; then
-            tail -60 derleme.log
-            { grep -E -A3 'error:|Undefined symbols|ld:' derleme.log || tail -20 derleme.log; } | head -40 | sed 's/^/::error::/' ; exit 1
-          fi
-          A=insa/Build/Products/Release-iphoneos/Zipa.app; ls -lh "$A"; test -f "$A/MiniSDK/include/ZipaUI.h"
-          mkdir Payload && cp -R "$A" Payload/ && zip -qry Zipa-imzasiz.ipa Payload
       - name: Info.plist birleştirmeyi dene
         run: |
           c++ -std=c++17 -O1 -w deneme/proje.cpp -o proje-dene && (cd deneme && zip -qr ../zar.zip zar) && mkdir zar-acik && ./proje-dene zar.zip zar-acik > zar.json
           mkdir bilgi && cp deneme/bilgi.swift bilgi/main.swift
           { swiftc -swift-version 5 bilgi/main.swift Kaynak/Uygulama/ProjeBilgi.swift -o bilgi-dene && ./bilgi-dene zar.json zar-acik/zar; } > bilgi.log 2>&1 || { grep -v '^::' bilgi.log | tail -20 | sed 's/^/::error::/'; exit 1; }
           cat bilgi.log
-  mac:
-    runs-on: macos-26-intel
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          # imza adımından önceki bölüm; Apple anahtarı gerekmez
-          sed '/^# imza kütüphaneleri/,$d' deneme/mac-dene.sh > deneme/yarim.sh; bash deneme/yarim.sh > d.log 2>&1 && K=0 || K=$?; tail -40 d.log; exit $K
