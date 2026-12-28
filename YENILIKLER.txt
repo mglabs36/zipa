@@ -1,1 +1,1 @@
-Zayıf bağlantıda Apple'a bağlanma yeniden deneniyor. İmza yarıda kalırsa proje yeniden Mac'e gönderilmiyor, kaldığı yerden sürüyor.
+Derleme sonundaki notlar (örneğin eklenmeyen App Groups izni) artık tam görünüyor.

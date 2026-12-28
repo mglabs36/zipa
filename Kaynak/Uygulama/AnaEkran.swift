@@ -163,7 +163,7 @@ struct SonucAlani: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: derleyici.durum == .hata ? 180 : 40)
+                .frame(maxHeight: derleyici.durum == .hata ? 180 : derleyici.gunluk.filter { $0 == "\n" }.count > 1 ? 90 : 40)
             }
             HStack(spacing: 12) {
                 Button {
