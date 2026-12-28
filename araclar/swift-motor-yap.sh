@@ -14,6 +14,14 @@ al() {
   echo "error: $1 indirilemedi"; return 1
 }
 al llvm-project llvm-project /llvm/ '!/llvm/test/' '!/llvm/unittests/' /clang/ '!/clang/test/' '!/clang/unittests/' /lld/ '!/lld/test/' /cmake/ /third-party/ /libunwind/include/ /libc/ '!/libc/test/'
+# Swift'in LLVM kopyası, bağlayıcının Mach-O için kullanılmasını engelleyen satırlar ekliyor; asıl LLVM'de yoklar
+python3 - "$T/llvm-project/lld/MachO/InputFiles.cpp" <<'P'
+import re,sys
+y=sys.argv[1]; k=open(y).read()
+yeni=re.sub(r'  // Swift LLVM fork downstream change start\n  error\("This version of lld does not support.*?// Swift LLVM fork downstream change end\n','',k,flags=re.S)
+assert yeni!=k or 'does not support linking for platform' not in k, 'lld satırı bulunamadı'
+if yeni!=k: open(y,'w').write(yeni)
+P
 al swift swift '/*' '!/test/' '!/validation-test/' '!/benchmark/' '!/unittests/'
 al swift-cmark cmark '/*'
 ORTAK=(-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel "-DLLVM_ENABLE_PROJECTS=clang;lld" -DLLVM_TARGETS_TO_BUILD=AArch64

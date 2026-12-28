@@ -21,5 +21,5 @@ c++ -std=c++17 deneme/ayarlar.cpp -o ayarlar; mkdir onbellek
 args() { A=(); while IFS= read -r l; do A+=("$l"); done < <(./ayarlar "$@"); }
 args s MiniSDK/ornek.swift ornek.o MiniSDK MiniSDK/swift onbellek; echo "--- swift"; "$U/swift-frontend" -frontend "${A[@]}"
 args d MiniSDK/kopru.m kopru.o MiniSDK; echo "--- kopru"; "$U/clang" -cc1 "${A[@]}"
-args B ornek.o kopru.o program MiniSDK; echo "--- bagla"; LD=$(find t -name ld64.lld | head -1); "${LD:-$(xcrun -f ld)}" "${A[@]}"
+args B ornek.o kopru.o program MiniSDK; echo "--- bagla"; B=(); for x in "${A[@]}"; do [ "$x" = -adhoc_codesign ] || B+=("$x"); done; "$(xcrun -f ld)" "${B[@]}"
 file program; otool -L program

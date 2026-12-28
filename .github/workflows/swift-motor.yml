@@ -1,14 +1,14 @@
 name: Swift motoru
 on:
   push:
-    branches: [main]
+    branches: [main, swift]
     paths: ['.github/workflows/swift-motor.yml', 'araclar/swift-motor-yap.sh']
 permissions:
   contents: write
 concurrency: { group: swift-motor, cancel-in-progress: true }
 env:
   SWIFT: "6.3.3"
-  MOTOR: "motor-swift-6.3.3-1"
+  MOTOR: "motor-swift-6.3.3-2"
 jobs:
   swift-motor:
     runs-on: macos-15-intel
