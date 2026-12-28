@@ -21,7 +21,8 @@ func paket(_ ana: String, _ ek: String) throws -> URL {
     for (u, i) in [(app, ana), (e, ek)] { try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": i], format: .binary, options: 0).write(to: u.appendingPathComponent("Info.plist")) }
     return k
 }
-dogru(ProjeBilgi.kimlikSorunu(try paket("com.a.b", "com.a.b.ek"), beklenen: "com.a.b") == nil, "doğru Bundle ID geri çevrildi")
-dogru(ProjeBilgi.kimlikSorunu(try paket("com.a.baska", "com.a.baska.ek"), beklenen: "com.a.b") != nil && ProjeBilgi.kimlikSorunu(try paket("com.a.b", "com.a.bc"), beklenen: "com.a.b") != nil, "yanlış Bundle ID kabul edildi")
+let iyi = try paket("com.a.b", "com.a.b.ek"), baska = try paket("com.a.baska", "com.a.baska.ek"), ekiBaska = try paket("com.a.b", "com.a.bc")
+dogru(ProjeBilgi.kimlikSorunu(iyi, beklenen: "com.a.b") == nil, "doğru Bundle ID geri çevrildi")
+for k in [baska, ekiBaska, gecici] { dogru(ProjeBilgi.kimlikSorunu(k, beklenen: "com.a.b") != nil, "yanlış Bundle ID kabul edildi") }
 _ = try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)
 print("Info.plist birleştirme tamam: \(p.count) anahtar")
