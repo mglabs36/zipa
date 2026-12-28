@@ -20,7 +20,8 @@ static inline CGRect CGRectMake(CGFloat x, CGFloat y, CGFloat w, CGFloat h) { CG
 #pragma clang assume_nonnull begin
 @protocol NSObject
 @end
-__attribute__((objc_root_class)) @interface NSObject <NSObject>
+// isa alanı şart: derleyici NSObject'in boyunu sabit sayar, alan yazılmazsa alt sınıfların ilk değişkeni isa'nın üstüne biner.
+__attribute__((objc_root_class)) @interface NSObject <NSObject> { Class isa; }
 + (instancetype)alloc;
 + (instancetype)new;
 + (Class)class;

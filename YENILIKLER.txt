@@ -1,1 +1,1 @@
-Birden fazla dosyalı Swift projelerinde derleyicinin durması düzeltildi. Zip dosyası eklemek için ana ekrandaki düğmeyi kullan.
+Derlenen uygulamalarda Objective-C sınıflarının değişkenleri yanlış yere yazılıyordu (Zar'da dev sayı ve kapanma), düzeltildi. Projeni yeniden derle.
