@@ -11,23 +11,25 @@ ORTAK=(-G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel "-DLLVM_ENABLE_PROJECTS=clang;lld"
   -DLLVM_ENABLE_FFI=OFF -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_ENABLE_PLUGINS=OFF -DCLANG_PLUGIN_SUPPORT=OFF
   -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DLLVM_CCACHE_BUILD=ON)
 cmake -S "$T/llvm-project/llvm" -B "$T/mac" "${ORTAK[@]}"
-ninja -C "$T/mac" llvm-tblgen clang-tblgen
-cmake -S "$T/llvm-project/llvm" -B "$T/ios" "${ORTAK[@]}" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_MACOSX_BUNDLE=OFF \
+ninja -C "$T/mac" llvm-min-tblgen llvm-tblgen clang-tblgen
+IOS=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_MACOSX_BUNDLE=OFF)
+cmake -S "$T/cmark" -B "$T/cmark-ios" -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel "${IOS[@]}" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DCMARK_TESTS=OFF -DCMAKE_INSTALL_PREFIX="$T/cmark-kur"
+ninja -C "$T/cmark-ios" install
+cmake -S "$T/llvm-project/llvm" -B "$T/ios" "${ORTAK[@]}" "${IOS[@]}" \
   -DLLVM_HOST_TRIPLE=arm64-apple-ios16.0 -DLLVM_DEFAULT_TARGET_TRIPLE=arm64-apple-ios16.0 \
   -DLLVM_NATIVE_TOOL_DIR="$T/mac/bin" -DLLVM_TABLEGEN="$T/mac/bin/llvm-tblgen" -DCLANG_TABLEGEN="$T/mac/bin/clang-tblgen" \
   -DLLVM_BUILD_TOOLS=OFF -DLLVM_BUILD_UTILS=OFF -DCLANG_BUILD_TOOLS=OFF -DLLD_BUILD_TOOLS=OFF \
-  "-DLLVM_EXTERNAL_PROJECTS=cmark;swift" -DLLVM_EXTERNAL_CMARK_SOURCE_DIR="$T/cmark" -DLLVM_EXTERNAL_SWIFT_SOURCE_DIR="$T/swift" \
-  -DSWIFT_PATH_TO_CMARK_SOURCE="$T/cmark" \
+  -DLLVM_EXTERNAL_PROJECTS=swift -DLLVM_EXTERNAL_SWIFT_SOURCE_DIR="$T/swift" -Dcmark-gfm_DIR="$T/cmark-kur/lib/cmake" \
   -DSWIFT_ENABLE_SWIFT_IN_SWIFT=OFF -DSWIFT_BUILD_SWIFT_SYNTAX=OFF -DSWIFT_BUILD_REGEX_PARSER_IN_COMPILER=OFF \
   -DSWIFT_HOST_VARIANT=iphoneos -DSWIFT_HOST_VARIANT_SDK=IOS -DSWIFT_HOST_VARIANT_ARCH=arm64 -DSWIFT_SDKS=IOS -DSWIFT_DARWIN_SUPPORTED_ARCHS=arm64 \
   -DSWIFT_DARWIN_DEPLOYMENT_VERSION_IOS=16.0 \
   -DSWIFT_BUILD_DYNAMIC_STDLIB=OFF -DSWIFT_BUILD_STATIC_STDLIB=OFF -DSWIFT_BUILD_DYNAMIC_SDK_OVERLAY=OFF -DSWIFT_BUILD_STATIC_SDK_OVERLAY=OFF \
   -DSWIFT_BUILD_REMOTE_MIRROR=OFF -DSWIFT_BUILD_SOURCEKIT=OFF -DSWIFT_INCLUDE_TESTS=OFF -DSWIFT_INCLUDE_DOCS=OFF -DSWIFT_INCLUDE_BENCHMARKS=OFF \
-  -DSWIFT_STDLIB_SUPPORT_BACK_DEPLOYMENT=OFF
+  -DSWIFT_STDLIB_SUPPORT_BACK_DEPLOYMENT=OFF -DSWIFT_ENABLE_DISPATCH=OFF -DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=OFF \
+  -DSWIFT_BUILD_STDLIB_CXX_MODULE=OFF -DSWIFT_BUILD_STDLIB_EXTRA_TOOLCHAIN_CONTENT=OFF -DSWIFT_BUILD_LIBEXEC=OFF
 [ "${2:-}" = ayar ] && exit 0
 ninja -C "$T/ios" -k 40 swiftFrontendTool clangCodeGen clangFrontend lldCommon lldMachO LLVMAArch64CodeGen LLVMAArch64AsmParser clang-resource-headers
-libtool -static -no_warning_for_no_symbols -o "$KOK/motor/lib/libZipaMotor.a" "$T"/ios/lib/*.a
+libtool -static -no_warning_for_no_symbols -o "$KOK/motor/lib/libZipaMotor.a" "$T"/ios/lib/*.a "$T"/cmark-kur/lib/*.a
 for D in "$T"/llvm-project/{llvm,clang,lld}/include "$T"/ios/include "$T"/ios/tools/clang/include "$T/swift/include" "$T/ios/tools/swift/include"; do
   rsync -a --prune-empty-dirs --include='*/' --include='*.h' --include='*.def' --include='*.inc' --exclude='*' "$D/" "$KOK/motor/include/"
 done
