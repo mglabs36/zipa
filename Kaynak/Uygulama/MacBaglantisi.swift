@@ -75,7 +75,8 @@ struct MacBaglantisi: Sendable {
         return Is(no: no, durum: j["body"] as? String ?? "", dosyalar: (j["assets"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "uploaded" }.compactMap { a in (a["name"] as? String).flatMap { n in (a["url"] as? String).map { Dosya(ad: n, adres: $0) } } })
     }
     private func isAc(_ ad: String) async throws -> Int { try isOku(await istek("POST", "/releases", govde: veri(["tag_name": ad, "name": "Derleme", "draft": true, "body": "bekliyor"])).0).no }
-    func isiSil(_ no: Int) async { _ = try? await istek("DELETE", "/releases/\(no)") }
+    /// İptal edilmiş bir işin içinden çağrılsa da tamamlanır
+    func isiSil(_ no: Int) async { await Task.detached { _ = try? await istek("DELETE", "/releases/\(no)") }.value }
 
     /// Ayarları kaydetmeden önce depoya gerçekten yazılabildiğini ve iş dosyasının orada olduğunu gösterir.
     func denetle() async throws {

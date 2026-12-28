@@ -10,6 +10,7 @@ struct ProjeEkrani: View {
     @State private var proje: Proje
     @State private var sayfa: Sayfa?
     @State private var silinsinMi = false
+    @State private var iptalMi = false
     @Environment(\.dismiss) private var kapat
 
     private enum Sayfa: String, Identifiable { case mac, kur, arkadas, yayinla; var id: String { rawValue } }
@@ -37,13 +38,15 @@ struct ProjeEkrani: View {
             }
             .listRowBackground(Color.clear)
             Section {
-                AyarAlani("Uygulama adı", $proje.ad)
-                AyarAlani("Bundle ID", $proje.kimlik, kod: true)
-                AyarAlani("Sürüm", $proje.surum, kod: true)
-                ImzaSecimi(imzali: $proje.imzali, imza: imza)
-                if proje.macGerekli && !proje.engelli { Toggle("Uygulama içi güncelleme", isOn: $proje.guncelleme).font(.subheadline) }
-            } footer: { Text(!Proje.surumGecerli(proje.surum) ? "Sürüm yalnızca sayı ve noktadan oluşur, örneğin 1.2 ya da 1.2.3." : "Sürüm her yayından sonra kendiliğinden artar." + (proje.macGerekli && !proje.engelli ? " Uygulama içi güncelleme açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur." : "")) }
-            .disabled(calisiyor)
+                Group {
+                    AyarAlani("Uygulama adı", $proje.ad)
+                    AyarAlani("Bundle ID", $proje.kimlik, kod: true)
+                    AyarAlani("Sürüm", $proje.surum, kod: true)
+                }
+                .disabled(calisiyor)
+                ImzaSecimi(imzali: $proje.imzali, imza: imza).disabled(calisiyor && !derleyici.imzaDegisebilir)
+                if proje.macGerekli && !proje.engelli { Toggle("Uygulama içi güncelleme", isOn: $proje.guncelleme).font(.subheadline).disabled(calisiyor) }
+            } footer: { Text(calisiyor && derleyici.imzaDegisebilir ? "İmza en sonda atılır, derleme sürerken de değiştirebilirsin." : !Proje.surumGecerli(proje.surum) ? "Sürüm yalnızca sayı ve noktadan oluşur, örneğin 1.2 ya da 1.2.3." : "Sürüm her yayından sonra kendiliğinden artar." + (proje.macGerekli && !proje.engelli ? " Uygulama içi güncelleme açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur." : "")) }
             let n = proje.notlar.filter { !proje.macGerekli || $0.tur == "eksik" || $0.tur == "engel" }
             if !n.isEmpty {
                 Section("Dikkat") {
@@ -81,7 +84,12 @@ struct ProjeEkrani: View {
         } message: { Text("Zipa'daki kopyası silinir. Zip dosyan yerinde kalır.") }
         .onAppear { if derleyici.durum == .bekliyor, Derleyici.bekleyen(proje) != nil, hazir { derle() } }
         .onDisappear { if FileManager.default.fileExists(atPath: proje.klasor.path) { depo.kaydet(proje) }; if sayfa == nil { kurulum.durdur() } }
-        .onChange(of: proje.imzali) { _ in depo.kaydet(proje) }
+        .onChange(of: proje.imzali) { yeni in depo.kaydet(proje); derleyici.imzaDegistir(yeni ? imza.hesap : nil) }
+        .onChange(of: imza.hesap) { h in if proje.imzali { derleyici.imzaDegistir(h) } }
+        .confirmationDialog("Derleme iptal edilsin mi?", isPresented: $iptalMi, titleVisibility: .visible) {
+            Button("Derlemeyi iptal et", role: .destructive) { derleyici.iptal() }
+            Button("Sürsün", role: .cancel) {}
+        }
         .onChange(of: proje.guncelleme) { _ in depo.kaydet(proje) }
         .onSubmit { depo.kaydet(proje) }
     }
@@ -96,6 +104,8 @@ struct ProjeEkrani: View {
         HStack(spacing: 12) {
             if proje.macGerekli && !proje.engelli && mac.hesap == nil {
                 genis("Mac'te derlemeyi ayarla", "desktopcomputer") { sayfa = .mac }.buttonStyle(.borderedProminent)
+            } else if calisiyor {
+                Button(role: .destructive) { iptalMi = true } label: { Label("İptal et", systemImage: "xmark").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
             } else if let u = derleyici.kurulacak, ipa != nil {
                 genis("Telefona kur", "arrow.down.app.fill") { kurulum.ayarla(u); sayfa = .kur }.buttonStyle(.borderedProminent)
                 genis("Yayınla", "paperplane.fill") { sayfa = .yayinla }.buttonStyle(.bordered)
@@ -105,7 +115,7 @@ struct ProjeEkrani: View {
             } else if let g = derleyici.gunlukDosyasi {
                 genis("Derle", "hammer.fill", derle).buttonStyle(.borderedProminent).disabled(!hazir)
                 ShareLink(item: g) { Label("Günlüğü paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
-            } else { genis(calisiyor ? "Derleniyor" : "Derle", "hammer.fill", derle).buttonStyle(.borderedProminent).disabled(!hazir) }
+            } else { genis("Derle", "hammer.fill", derle).buttonStyle(.borderedProminent).disabled(!hazir) }
         }
         .fontWeight(.semibold).controlSize(.large).lineLimit(1).minimumScaleFactor(0.8).padding().background(.bar)
     }
