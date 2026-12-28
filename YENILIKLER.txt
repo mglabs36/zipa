@@ -1,1 +1,1 @@
-Telefona kur yeni yöntemle çalışıyor: iOS kurulum bilgisini dışarıdan, uygulamayı telefonun kendisinden alıyor.
+Swift geldi: kodu Swift ile yaz, telefonda derle. İlk sürümde tek dosya ve basit ekranlar; SwiftUI sırada.

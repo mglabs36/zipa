@@ -3,7 +3,9 @@
 #include "Argumanlar.hpp"
 #include "Paket.hpp"
 #include <cstring>
+#include <fcntl.h>
 #include <mutex>
+#include <unistd.h>
 #include "clang/Basic/DiagnosticOptions.h"
 #include "clang/CodeGen/CodeGenAction.h"
 #include "clang/Frontend/CompilerInstance.h"
@@ -13,6 +15,7 @@
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/raw_ostream.h"
+#include "swift/FrontendTool/FrontendTool.h"
 
 LLD_HAS_DRIVER(macho)
 
@@ -22,14 +25,27 @@ static std::vector<const char *> isaretciler(const std::vector<std::string> &a) 
 
 static bool derle(const std::vector<std::string> &ayar, llvm::raw_ostream &os) {
     auto arg = isaretciler(ayar);
-    llvm::IntrusiveRefCntPtr<clang::DiagnosticOptions> secenek(new clang::DiagnosticOptions());
-    clang::DiagnosticsEngine ilk(new clang::DiagnosticIDs(), secenek, new clang::TextDiagnosticPrinter(os, secenek.get()));
+    clang::DiagnosticOptions secenek;
+    clang::DiagnosticsEngine ilk(new clang::DiagnosticIDs(), secenek, new clang::TextDiagnosticPrinter(os, secenek));
     auto motor = std::make_unique<clang::CompilerInstance>();
     if (!clang::CompilerInvocation::CreateFromArgs(motor->getInvocation(), arg, ilk, "clang")) return false;
-    motor->createDiagnostics(new clang::TextDiagnosticPrinter(os, &motor->getDiagnosticOpts()), true);
+    motor->createDiagnostics(new clang::TextDiagnosticPrinter(os, motor->getDiagnosticOpts()), true);
     motor->setVerboseOutputStream(os);
     clang::EmitObjAction is;
     return motor->ExecuteAction(is);
+}
+
+/// Swift derleyicisi hatalarını doğrudan stderr'e yazar; o sırada stderr bir dosyaya yönlendirilip okunur.
+static bool swiftDerle(const std::vector<std::string> &ayar, const std::string &gunlukYolu, llvm::raw_ostream &os) {
+    int eski = dup(2), f = open(gunlukYolu.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    if (f >= 0) { dup2(f, 2); close(f); }
+    int kod = 1; llvm::CrashRecoveryContext c;
+    bool saglam = c.RunSafely([&] { kod = swift::performFrontend(isaretciler(ayar), "swift-frontend", reinterpret_cast<void *>(&isaretciler)); });
+    llvm::errs().flush(); fflush(stderr);
+    if (eski >= 0) { dup2(eski, 2); close(eski); }
+    std::vector<uint8_t> v; zipa::dosyaOku(gunlukYolu, v); os << llvm::StringRef(reinterpret_cast<const char *>(v.data()), v.size());
+    if (!saglam) os << "Swift derleyicisi beklenmedik şekilde durdu.\n";
+    return saglam && kod == 0;
 }
 
 extern "C" bool zipa_derle(const char *kaynak, const char *klasor, const char *program, const char *sdk, char **gunluk) {
@@ -46,17 +62,22 @@ extern "C" bool zipa_derle(const char *kaynak, const char *klasor, const char *p
         llvm::raw_string_ostream os(yazi);
         if (bozuk) os << "Motor önceki denemede çöktü. Zipa'yı kapatıp yeniden aç.\n";
         else {
-            std::string nesne = std::string(klasor) + "/kod.o";
-            // Clang derin özyineleme kullanır; iOS'un küçük iş parçacığı yığını yetmediği için 16 MB verilir.
+            const std::string k = kaynak, d = klasor; const bool swift = k.size() > 6 && k.compare(k.size() - 6, 6, ".swift") == 0;
+            std::vector<std::string> nesneler = {d + "/kod.o"};
+            // Derleyiciler derin özyineleme kullanır; iOS'un küçük iş parçacığı yığını yetmediği için 64 MB verilir.
             llvm::CrashRecoveryContext c1;
-            if (!c1.RunSafelyOnThread([&] { tamam = derle(zipa::derlemeAyarlari(kaynak, nesne, sdk), os); }, 16u << 20)) {
+            if (!c1.RunSafelyOnThread([&] {
+                    if (!swift) { tamam = derle(zipa::derlemeAyarlari(k, nesneler[0], sdk), os); return; }
+                    tamam = swiftDerle(zipa::swiftAyarlari(k, nesneler[0], sdk, std::string(sdk) + "/swift", d + "/onbellek"), d + "/swift.log", os);
+                    if (tamam) { nesneler.push_back(d + "/kopru.o"); tamam = derle(zipa::derlemeAyarlari(std::string(sdk) + "/kopru.m", nesneler[1], sdk), os); }
+                }, 64u << 20)) {
                 bozuk = true; tamam = false; os << "Derleyici beklenmedik şekilde durdu.\n";
             }
             if (tamam) {
                 tamam = false;
                 llvm::CrashRecoveryContext c2;
                 bool saglam = c2.RunSafelyOnThread([&] {
-                    auto ayar = zipa::baglamaAyarlari({nesne}, program, sdk); ayar.insert(ayar.begin(), "ld64.lld");
+                    auto ayar = zipa::baglamaAyarlari(nesneler, program, sdk, swift); ayar.insert(ayar.begin(), "ld64.lld");
                     auto r = lld::lldMain(isaretciler(ayar), os, os, {{lld::Darwin, &lld::macho::link}});
                     tamam = r.retCode == 0; bozuk = !r.canRunAgain;
                 }, 16u << 20);

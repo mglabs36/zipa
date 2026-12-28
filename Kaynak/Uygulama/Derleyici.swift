@@ -1,5 +1,14 @@
 import Foundation
 
+enum Dil: String, CaseIterable, Identifiable {
+    case swift = "Swift", objc = "Objective-C"
+    var id: String { rawValue }
+    var uzanti: String { self == .swift ? "swift" : "m" }
+    var ornek: String {
+        Bundle.main.url(forResource: "ornek", withExtension: uzanti, subdirectory: "MiniSDK").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }
+}
+
 /// Kodu telefonda derleyip IPA'ya çeviren akış.
 @MainActor
 final class Derleyici: ObservableObject {
@@ -9,22 +18,22 @@ final class Derleyici: ObservableObject {
 
     /// Ad Hoc imzalı son sonuç; telefona yalnızca bu kurulabilir.
     private(set) var kurulacak: KurulacakUygulama?
-    private var son: (kod: String, ad: String, kimlik: String, hesap: ImzaHesabi)?
+    private var son: (kod: String, dil: Dil, ad: String, kimlik: String, hesap: ImzaHesabi)?
 
     /// Yeni telefon eklendikten sonra aynı uygulamayı yeniden imzalar.
     func yenidenDerle() -> Bool {
         guard let s = son, durum != .calisiyor else { return false }
-        basla(kod: s.kod, ad: s.ad, kimlik: s.kimlik, hesap: s.hesap); return true
+        basla(kod: s.kod, dil: s.dil, ad: s.ad, kimlik: s.kimlik, hesap: s.hesap); return true
     }
 
     static func kimlikGecerli(_ s: String) -> Bool {
         s.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
     }
 
-    func basla(kod: String, ad: String, kimlik: String, hesap: ImzaHesabi?) {
+    func basla(kod: String, dil: Dil, ad: String, kimlik: String, hesap: ImzaHesabi?) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
-        kurulacak = nil; son = hesap.map { (kod, ad, kimlik, $0) }
+        kurulacak = nil; son = hesap.map { (kod, dil, ad, kimlik, $0) }
         gunluk = "Derleniyor…"
         Task {
             let t0 = Date()
@@ -36,7 +45,7 @@ final class Derleyici: ObservableObject {
                 }
                 gunluk = "Derleniyor…"
             }
-            let s = await Task.detached(priority: .userInitiated) { [imza] in Self.yap(kod: kod, ad: ad, kimlik: kimlik, imza: imza) }.value
+            let s = await Task.detached(priority: .userInitiated) { [imza] in Self.yap(kod: kod, dil: dil, ad: ad, kimlik: kimlik, imza: imza) }.value
             let sure = Date().timeIntervalSince(t0).formatted(.number.precision(.fractionLength(1)))
             if let ipa = s.ipa {
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
@@ -50,14 +59,14 @@ final class Derleyici: ObservableObject {
         }
     }
 
-    nonisolated private static func yap(kod: String, ad: String, kimlik: String, imza: ImzaPaketi?) -> (ipa: URL?, gunluk: String) {
+    nonisolated private static func yap(kod: String, dil: Dil, ad: String, kimlik: String, imza: ImzaPaketi?) -> (ipa: URL?, gunluk: String) {
         let fm = FileManager.default
         guard let sdk = Bundle.main.url(forResource: "MiniSDK", withExtension: nil) else { return (nil, "MiniSDK uygulamanın içinde bulunamadı.") }
         do {
             let k = fm.temporaryDirectory.appendingPathComponent("derleme", isDirectory: true)
             try? fm.removeItem(at: k)
             try fm.createDirectory(at: k, withIntermediateDirectories: true)
-            let kaynak = k.appendingPathComponent("main.m"), program = k.appendingPathComponent("Uygulama"), plist = k.appendingPathComponent("Info.plist")
+            let kaynak = k.appendingPathComponent("main." + dil.uzanti), program = k.appendingPathComponent("Uygulama"), plist = k.appendingPathComponent("Info.plist")
             try kod.write(to: kaynak, atomically: true, encoding: .utf8)
 
             var c: UnsafeMutablePointer<CChar>?

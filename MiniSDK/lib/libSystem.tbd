@@ -4,5 +4,5 @@ targets:         [ arm64-ios ]
 install-name:    '/usr/lib/libSystem.B.dylib'
 exports:
   - targets:         [ arm64-ios ]
-    symbols:         [ _malloc, _calloc, _realloc, _free, _memcpy, _memmove, _memset, _memcmp, _bzero, _strlen, _strcmp, _strncmp, _strcpy, _strdup, _printf, _puts, _putchar, _snprintf, _abort, _exit, _rand, _srand, _arc4random, _arc4random_uniform, _time, ___stack_chk_fail, ___stack_chk_guard, __Unwind_Resume, __NSConcreteStackBlock, __NSConcreteGlobalBlock, __Block_copy, __Block_release, __Block_object_assign, __Block_object_dispose, _sin, _cos, _tan, _sqrt, _pow, _floor, _ceil, _fmod, dyld_stub_binder ]
+    symbols:         [ _malloc_size, _memcmp, _strncpy, _strchr, _strrchr, _posix_memalign, _os_unfair_lock_lock, _os_unfair_lock_unlock, _fputs, _fprintf, _fwrite, _putc, _malloc, _calloc, _realloc, _free, _memcpy, _memmove, _memset, _bzero, _strlen, _strcmp, _strncmp, _strcpy, _strdup, _printf, _puts, _putchar, _snprintf, _abort, _exit, _rand, _srand, _arc4random, _arc4random_uniform, _time, ___stack_chk_fail, ___stack_chk_guard, __Unwind_Resume, __NSConcreteStackBlock, __NSConcreteGlobalBlock, __Block_copy, __Block_release, __Block_object_assign, __Block_object_dispose, _sin, _cos, _tan, _sqrt, _pow, _floor, _ceil, _fmod, dyld_stub_binder ]
 ...

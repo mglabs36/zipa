@@ -2,25 +2,20 @@ name: Zipa derle
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', '.github/workflows/swift-motor.yml', 'araclar/swift-motor-yap.sh']
+    paths-ignore: ['**.md', '.github/workflows/swift-motor.yml', 'araclar/swift-motor-yap.sh', '.github/workflows/swift-kaynak.yml', 'araclar/swift-kaynak-yap.sh']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency: { group: zipa, cancel-in-progress: true }
 env:
-  LLVM: "19.1.7"
-  MOTOR: "motor-llvm-19.1.7-1"
+  MOTOR: "motor-swift-6.3.3-2"
+  KAYNAK: "swift-kaynak-6.3.3-1"
 jobs:
   # Ayarları ve imza anahtarlarını uzun derlemeden önce denetler
   denetim:
     runs-on: ubuntu-24.04
-    outputs: { motor: "${{ steps.hazir.outputs.var }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: Motor hazır mı?
-        id: hazir
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: if gh release view "$MOTOR" >/dev/null 2>&1; then echo "var=1" >> "$GITHUB_OUTPUT"; else echo "var=0" >> "$GITHUB_OUTPUT"; fi
       - name: Ayarları dene (clang + ld64.lld)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lld clang >/dev/null
@@ -35,31 +30,8 @@ jobs:
           DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
         run: node araclar/ios-hazirla.js
 
-  # Derleyici motoru bir kez yapılır, sonraki sürümler hazırını kullanır
-  motor:
-    needs: denetim
-    if: needs.denetim.outputs.motor == '0'
-    runs-on: macos-15
-    timeout-minutes: 350
-    env: { GH_TOKEN: "${{ github.token }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - name: Motoru yap
-        run: |
-          which ninja || brew install ninja
-          if ! bash araclar/motor-yap.sh "$LLVM" > motor.log 2>&1; then
-            tail -60 motor.log
-            { grep -nE -A6 'error:|CMake Error|FAILED' motor.log || tail -20 motor.log; } | head -40 | sed 's/^/::error::/' ; exit 1
-          fi
-          tail -5 motor.log
-      - name: Motoru sakla
-        run: |
-          tar -czf motor.tar.gz motor
-          gh release create "$MOTOR" motor.tar.gz --prerelease --title "Derleyici motoru (LLVM $LLVM)" --notes "Zipa derlenirken kullanılan hazır Clang ve LLD kütüphaneleri. Kurulacak bir uygulama değildir. LLVM, Apache 2.0 (LLVM istisnalı) lisansıyla dağıtılır."
-
   uygulama:
-    needs: [denetim, motor]
-    if: ${{ !cancelled() && needs.denetim.result == 'success' && (needs.motor.result == 'success' || needs.motor.result == 'skipped') }}
+    needs: denetim
     runs-on: macos-26-intel
     timeout-minutes: 25
     env: { GH_TOKEN: "${{ github.token }}" }
@@ -70,6 +42,7 @@ jobs:
           echo "VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
           gh release download "$MOTOR" -p motor.tar.gz && tar -xzf motor.tar.gz
           cp motor/LLVM-LISANS.txt MiniSDK/
+          gh release download "$KAYNAK" -p swift-kaynak.tar.gz && tar -xzf swift-kaynak.tar.gz -C MiniSDK
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Derle
         run: |

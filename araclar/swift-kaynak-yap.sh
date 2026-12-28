@@ -8,7 +8,7 @@ K=$(dirname "$(find t -type d -path '*usr/lib/swift/iphoneos' | head -1)"); U=$(
 ls "$K/iphoneos" | head -60; ls "$K/iphoneos/Swift.swiftmodule"
 gh release download "$MOTOR" -p motor.tar.gz; tar -xzf motor.tar.gz motor/clang-include motor/SWIFT-LISANS.txt
 W=swift; mkdir -p $W/iphoneos $W/clang/include
-for M in Swift SwiftOnoneSupport; do mkdir -p $W/iphoneos/$M.swiftmodule; cp "$K/iphoneos/$M.swiftmodule/"arm64-apple-ios.* $W/iphoneos/$M.swiftmodule/; done
+for M in Swift SwiftOnoneSupport; do mkdir -p $W/iphoneos/$M.swiftmodule; cp "$K/iphoneos/$M.swiftmodule/"arm64-apple-ios.{swiftmodule,swiftinterface} $W/iphoneos/$M.swiftmodule/; done
 cp -R "$K/shims" $W/shims
 (cd motor/clang-include; cp -R __stddef* __stdarg* stddef.h stdarg.h stdint.h stdbool.h limits.h float.h iso646.h stdalign.h stdatomic.h stdnoreturn.h ptrauth.h ptrcheck.h module.modulemap "$OLDPWD/$W/clang/include/" || true)
 cp motor/SWIFT-LISANS.txt $W/

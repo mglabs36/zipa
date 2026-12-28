@@ -4,7 +4,8 @@ struct AnaEkran: View {
     @StateObject private var derleyici = Derleyici()
     @StateObject private var guncelleme = Guncelleme()
     @Environment(\.scenePhase) private var evre
-    @State private var kod = Self.ornek
+    @State private var dil = Dil.swift
+    @State private var kodlar = Dictionary(uniqueKeysWithValues: Dil.allCases.map { ($0, $0.ornek) })
     @StateObject private var imza = ImzaDeposu()
     @State private var imzaAcik = false
     @StateObject private var kurulum = Kurulum()
@@ -14,9 +15,6 @@ struct AnaEkran: View {
     @AppStorage("ad") private var ad = "İlk Uygulamam"
     @AppStorage("kimlik") private var kimlik = "com.mglabs.zipa.deneme"
 
-    private static var ornek: String {
-        Bundle.main.url(forResource: "ornek", withExtension: "m", subdirectory: "MiniSDK").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-    }
     private var hazir: Bool {
         derleyici.durum != .calisiyor && !ad.trimmingCharacters(in: .whitespaces).isEmpty && Derleyici.kimlikGecerli(kimlik)
     }
@@ -47,7 +45,9 @@ struct AnaEkran: View {
                 .padding(14)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
                 .padding([.horizontal, .bottom])
-                KodAlani(metin: $kod).ignoresSafeArea(.container, edges: .horizontal)
+                Picker("Dil", selection: $dil) { ForEach(Dil.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).padding(.horizontal)
+                KodAlani(metin: Binding(get: { kodlar[dil] ?? "" }, set: { kodlar[dil] = $0 })).ignoresSafeArea(.container, edges: .horizontal)
                 sonuc
             }
             .navigationTitle("Zipa")
@@ -70,7 +70,7 @@ struct AnaEkran: View {
 
     private func derle() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        derleyici.basla(kod: kod, ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik, hesap: imzali ? imza.hesap : nil)
+        derleyici.basla(kod: kodlar[dil] ?? "", dil: dil, ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik, hesap: imzali ? imza.hesap : nil)
     }
 
     private func alan(_ baslik: String, _ deger: Binding<String>, kod: Bool = false) -> some View {
