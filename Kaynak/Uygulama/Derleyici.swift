@@ -7,6 +7,16 @@ final class Derleyici: ObservableObject {
     @Published var durum: Durum = .bekliyor
     @Published var gunluk = ""
 
+    /// Ad Hoc imzalı son sonuç; telefona yalnızca bu kurulabilir.
+    private(set) var kurulacak: KurulacakUygulama?
+    private var son: (kod: String, ad: String, kimlik: String, hesap: ImzaHesabi)?
+
+    /// Yeni telefon eklendikten sonra aynı uygulamayı yeniden imzalar.
+    func yenidenDerle() -> Bool {
+        guard let s = son, durum != .calisiyor else { return false }
+        basla(kod: s.kod, ad: s.ad, kimlik: s.kimlik, hesap: s.hesap); return true
+    }
+
     static func kimlikGecerli(_ s: String) -> Bool {
         s.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
     }
@@ -14,6 +24,7 @@ final class Derleyici: ObservableObject {
     func basla(kod: String, ad: String, kimlik: String, hesap: ImzaHesabi?) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
+        kurulacak = nil; son = hesap.map { (kod, ad, kimlik, $0) }
         gunluk = "Derleniyor…"
         Task {
             let t0 = Date()
@@ -30,6 +41,7 @@ final class Derleyici: ObservableObject {
             if let ipa = s.ipa {
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
                 gunluk = s.gunluk + "✓ \(ipa.lastPathComponent) hazır\n\(sure) saniye · \(boy / 1024) KB · \(imza == nil ? "imzasız" : "Ad Hoc imzalı")"
+                if imza != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: kimlik) }
                 durum = .bitti(ipa)
             } else {
                 gunluk = s.gunluk.isEmpty ? "Bilinmeyen hata" : s.gunluk

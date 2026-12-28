@@ -1,0 +1,200 @@
+import CoreImage.CIFilterBuiltins
+import SwiftUI
+
+/// Yerel sunucuyu ekranlara bağlar.
+@MainActor
+final class Kurulum: ObservableObject {
+    @Published var gelenler: [GelenTelefon] = []
+    @Published var hata = ""
+    @Published private(set) var adres = ""
+    private let sunucu = YerelSunucu()
+    private var gorev = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        sunucu.telefonGeldi = { t in Task { @MainActor [weak self] in if let self, !self.gelenler.contains(where: { $0.udid == t.udid }) { self.gelenler.append(t) } } }
+        sunucu.hataOldu = { h in Task { @MainActor [weak self] in self?.hata = h } }
+    }
+    func ayarla(_ u: KurulacakUygulama?) { sunucu.uygulama = u }
+    @discardableResult func baslat(ag: Bool) -> Bool {
+        do { try sunucu.baslat(ag: ag); hata = ""; adres = ag ? sunucu.httpKok : ""; return true } catch { hata = error.localizedDescription; adres = ""; return false }
+    }
+    func durdur() { sunucu.durdur(); adres = "" }
+
+    /// iOS, Zipa arka plana geçtikten sonra da dosyayı indirebilsin diye kısa süre ister.
+    private func sureIste() {
+        guard gorev == .invalid else { return }
+        gorev = UIApplication.shared.beginBackgroundTask { [weak self] in Task { @MainActor in self?.sureBitti() } }
+    }
+    private func sureBitti() { if gorev != .invalid { UIApplication.shared.endBackgroundTask(gorev); gorev = .invalid } }
+    private func ac(_ u: URL?) { guard let u else { return }; sureBitti(); sureIste(); UIApplication.shared.open(u) }
+
+    func sertifikaIndir() { if baslat(ag: false) { ac(URL(string: sunucu.httpKok + "/zipa.mobileconfig")) } }
+    func telefonaKur() { if baslat(ag: false) { ac(sunucu.kurulumBaglantisi) } }
+}
+
+/// Bu telefona kurma: sertifika yalnızca ilk seferde istenir.
+struct TelefonaKurEkrani: View {
+    @ObservedObject var kurulum: Kurulum
+    let ad: String
+    @Environment(\.dismiss) private var kapat
+    @Environment(\.scenePhase) private var evre
+    @State private var guven: Bool?
+    @State private var basladi = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                switch guven {
+                case nil: HStack { ProgressView(); Text("Denetleniyor…").foregroundStyle(.secondary) }
+                case true?:
+                    Section {
+                        Button { kurulum.telefonaKur(); basladi = true } label: { Label("\(ad) uygulamasını kur", systemImage: "arrow.down.app.fill") }
+                    } footer: { Text(basladi ? "Yükle'ye bastıktan sonra ana ekrana dön, kurulum orada biter. Zipa'yı kapatma." : "iOS onay isteyecek.") }
+                case false?:
+                    Section {
+                        Button { kurulum.sertifikaIndir() } label: { Label("Sertifikayı indir", systemImage: "square.and.arrow.down") }
+                    } header: { Text("1. İndir") } footer: { Text("Safari açılır, izin ver.") }
+                    Section { Text("Ayarlar'ı aç, en üstteki **Profil İndirildi**'ye gir ve **Yükle**'ye bas.") } header: { Text("2. Yükle") }
+                    Section { Text("Ayarlar › Genel › Hakkında › **Sertifika Güven Ayarları**'nda **Zipa Kurulum**'u aç.") } header: { Text("3. Güven") } footer: {
+                        Text("Bu adımlar yalnızca ilk seferde gerekir. Sertifika bu telefonda üretildi ve yalnızca ev ağı adreslerinde geçerli, internetteki siteler için kullanılamaz. Bitince Zipa'ya dön.")
+                    }
+                }
+                if !kurulum.hata.isEmpty { Text(kurulum.hata).foregroundStyle(.red) }
+            }
+            .navigationTitle("Telefona kur")
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) { AltDugme("Kapat") { kapat() } }
+            .task(id: evre) { if evre == .active { guven = await Task.detached { SunucuKimligi.guveniliyor() }.value } }
+        }
+    }
+}
+
+struct AltDugme: View {
+    let ad: String, is_: () -> Void
+    init(_ ad: String, _ i: @escaping () -> Void) { self.ad = ad; is_ = i }
+    var body: some View { Button(action: is_) { Text(ad).frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large).padding() }
+}
+
+/// Aynı Wi-Fi'daki arkadaşın telefonu: karekodla UDID alınır, eklenir ve uygulama kurulur.
+struct ArkadasEkrani: View {
+    @ObservedObject var kurulum: Kurulum
+    @ObservedObject var derleyici: Derleyici
+    let hesap: ImzaHesabi
+    @Environment(\.dismiss) private var kapat
+    @Environment(\.scenePhase) private var evre
+    @State private var eklenen: Set<String> = []
+    @State private var eklenecek: GelenTelefon?
+    @State private var mesaj = ""
+    @State private var hata = false
+    @State private var calisiyor = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !kurulum.adres.isEmpty {
+                    Section {
+                        if let k = Self.karekod(kurulum.adres) {
+                            Image(uiImage: k).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 230).padding(10).background(.white, in: RoundedRectangle(cornerRadius: 12)).frame(maxWidth: .infinity)
+                                .accessibilityLabel("Arkadaşının okutacağı karekod")
+                        }
+                    } footer: { Text("Arkadaşın aynı Wi-Fi'a bağlanıp bunu iPhone kamerasıyla okutsun, açılan sayfadaki adımları yapsın. Bu ekranı açık tut.") }
+                }
+                if !kurulum.hata.isEmpty { Section { Text(kurulum.hata).foregroundStyle(.red); Button("Yeniden dene") { kurulum.baslat(ag: true) } } }
+                Section("Gelen telefonlar") {
+                    if kurulum.gelenler.isEmpty { Text("Henüz telefon gelmedi.").foregroundStyle(.secondary) }
+                    ForEach(kurulum.gelenler) { t in
+                        HStack {
+                            VStack(alignment: .leading) { Text(t.ad.isEmpty ? t.model : t.ad); Text(t.udid).font(.caption2.monospaced()).foregroundStyle(.secondary) }
+                            Spacer()
+                            if eklenen.contains(t.udid) { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Eklendi") }
+                            else { Button("Ekle") { eklenecek = t }.buttonStyle(.borderedProminent).disabled(calisiyor) }
+                        }
+                    }
+                    if !mesaj.isEmpty { Text(mesaj).font(.footnote).foregroundStyle(hata ? Color.red : .secondary) }
+                }
+            }
+            .navigationTitle("Arkadaşına kur")
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) { AltDugme("Kapat") { kapat() } }
+            .telefonEkleOnayi($eklenecek) { t, ad in ekle(t, ad) }
+            .task(id: evre) { if evre == .active { kurulum.baslat(ag: true) } }
+            .onChange(of: derleyici.durum) { d in
+                if case .bitti = d { calisiyor = false; mesaj = derleyici.kurulacak == nil ? "" : "Hazır. Arkadaşın şimdi sayfadaki Uygulamayı yükle düğmesine basabilir."; kurulum.ayarla(derleyici.kurulacak) }
+                if d == .hata { calisiyor = false; hata = true; mesaj = derleyici.gunluk }
+            }
+            .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; kurulum.durdur() }
+        }
+        .interactiveDismissDisabled()
+    }
+
+    private func ekle(_ t: GelenTelefon, _ ad: String) {
+        calisiyor = true; hata = false; mesaj = "Apple hesabına ekleniyor…"
+        Task {
+            do {
+                try await AppleBaglantisi(hesap).telefonEkle(ad: ad, udid: t.udid); eklenen.insert(t.udid)
+                if derleyici.yenidenDerle() { mesaj = "Eklendi. Uygulama yeni telefon için yeniden imzalanıyor…" } else { calisiyor = false; mesaj = "Eklendi. Şimdi Kapat'a bas, uygulamayı Ad Hoc ile derle ve bu ekranı yeniden aç." }
+            } catch { calisiyor = false; hata = true; mesaj = error.localizedDescription }
+        }
+    }
+    private static func karekod(_ s: String) -> UIImage? {
+        let f = CIFilter.qrCodeGenerator(); f.message = Data(s.utf8)
+        guard let o = f.outputImage?.transformed(by: .init(scaleX: 8, y: 8)), let c = CIContext().createCGImage(o, from: o.extent) else { return nil }
+        return UIImage(cgImage: c)
+    }
+}
+
+extension View {
+    /// Apple'ın yıllık telefon hakkından düştüğü için eklemeden önce ad sorar ve uyarır.
+    func telefonEkleOnayi(_ t: Binding<GelenTelefon?>, _ ekle: @escaping (GelenTelefon, String) -> Void) -> some View { modifier(EkleOnayi(t: t, ekle: ekle)) }
+}
+private struct EkleOnayi: ViewModifier {
+    @Binding var t: GelenTelefon?
+    let ekle: (GelenTelefon, String) -> Void
+    @State private var ad = ""
+    func body(content: Content) -> some View {
+        content.alert("Telefonu ekle", isPresented: Binding(get: { t != nil }, set: { if !$0 { t = nil } }), presenting: t) { x in
+            TextField("Adı (örneğin Ali)", text: $ad)
+            Button("Ekle") { ekle(x, ad.trimmingCharacters(in: .whitespaces).isEmpty ? (x.ad.isEmpty ? "iPhone" : x.ad) : ad); ad = "" }
+            Button("Vazgeç", role: .cancel) { ad = "" }
+        } message: { _ in Text("Apple hesabının yıllık 100 iPhone hakkından birini kullanır. Yıl dolmadan geri alınamaz.") }
+    }
+}
+
+/// Apple hesabında kayıtlı telefonlar
+struct TelefonlarEkrani: View {
+    let hesap: ImzaHesabi
+    @State private var liste: [AppleBaglantisi.Telefon]?
+    @State private var udid = ""
+    @State private var eklenecek: GelenTelefon?
+    @State private var mesaj = ""
+    @State private var hata = false
+    @State private var calisiyor = false
+    private var temiz: String { udid.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("UDID", text: $udid).font(.system(.body, design: .monospaced)).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                Button { eklenecek = GelenTelefon(udid: temiz, model: "iPhone", surum: "", ad: "") } label: { HStack { Text("Telefonu ekle"); if calisiyor { Spacer(); ProgressView() } } }
+                    .disabled(calisiyor || !YerelSunucu.udidGecerli(temiz))
+                if !mesaj.isEmpty { Text(mesaj).foregroundStyle(hata ? Color.red : .secondary) }
+            } header: { Text("UDID ile ekle") } footer: { Text("UDID'yi bilmiyorsan uygulamayı Ad Hoc ile derledikten sonra **Arkadaşına kur**'u aç. Arkadaşın karekodu okutunca UDID kendiliğinden gelir.") }
+            Section("Kayıtlı telefonlar") {
+                if let liste {
+                    ForEach(liste) { t in VStack(alignment: .leading) { Text(t.ad); Text(t.etkin ? t.model : "\(t.model) · etkin değil").font(.caption).foregroundStyle(.secondary) } }
+                } else { ProgressView() }
+            }
+        }
+        .navigationTitle("Telefonlar")
+        .telefonEkleOnayi($eklenecek) { t, ad in
+            calisiyor = true; mesaj = ""
+            Task {
+                do { try await AppleBaglantisi(hesap).telefonEkle(ad: ad, udid: t.udid); udid = ""; hata = false; mesaj = "Eklendi. Bu telefonda çalışması için uygulamayı yeniden derle." } catch { hata = true; mesaj = error.localizedDescription }
+                calisiyor = false; await yenile()
+            }
+        }
+        .task { await yenile() }
+    }
+    private func yenile() async { do { liste = try await AppleBaglantisi(hesap).telefonListesi() } catch { liste = liste ?? []; hata = true; mesaj = error.localizedDescription } }
+}

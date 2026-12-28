@@ -23,6 +23,7 @@ struct ImzaEkrani: View {
                         if !mesaj.isEmpty { Text(mesaj).foregroundStyle(hata ? Color.red : .secondary) }
                     } header: { Text("Anahtar hazır") } footer: { Text("Anahtar yalnızca bu telefonun Keychain'inde duruyor.") }
                     TelefonlarBolumu(hesap: h)
+                    Section { NavigationLink("Telefonlar") { TelefonlarEkrani(hesap: h) } } footer: { Text("Ad Hoc uygulamalar yalnızca burada kayıtlı telefonlarda çalışır.") }
                     Section { Button("Anahtarı bu telefondan sil", role: .destructive) { depo.sil(); mesaj = "" } }
                 } else {
                     Section {

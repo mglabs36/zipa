@@ -1,1 +1,1 @@
-Telefonlar bölümü geldi: arkadaşının adını ve UDID'sini yaz, Apple hesabına Zipa eklesin.
+Bilgisayarsız kurulum: Telefona kur ve Arkadaşına kur eklendi. Arkadaşının UDID'si karekodla alınıyor, telefonlar Zipa'dan ekleniyor.

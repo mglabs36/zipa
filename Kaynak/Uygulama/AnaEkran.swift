@@ -7,6 +7,9 @@ struct AnaEkran: View {
     @State private var kod = Self.ornek
     @StateObject private var imza = ImzaDeposu()
     @State private var imzaAcik = false
+    @StateObject private var kurulum = Kurulum()
+    @State private var kurAcik = false
+    @State private var arkadasAcik = false
     @AppStorage("imzali") private var imzali = false
     @AppStorage("ad") private var ad = "İlk Uygulamam"
     @AppStorage("kimlik") private var kimlik = "com.mglabs.zipa.deneme"
@@ -59,6 +62,8 @@ struct AnaEkran: View {
             }
             .onChange(of: imzali) { yeni in if yeni && imza.hesap == nil { imzaAcik = true } }
             .sheet(isPresented: $imzaAcik, onDismiss: { if imza.hesap == nil { imzali = false } }) { ImzaEkrani(depo: imza) }
+            .sheet(isPresented: $kurAcik) { TelefonaKurEkrani(kurulum: kurulum, ad: derleyici.kurulacak?.ad ?? ad) }
+            .sheet(isPresented: $arkadasAcik) { if let h = imza.hesap { ArkadasEkrani(kurulum: kurulum, derleyici: derleyici, hesap: h) } }
             .task(id: evre) { if evre == .active { await guncelleme.denetle() } }
         }
     }
@@ -98,18 +103,26 @@ struct AnaEkran: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!hazir)
-                if case .bitti(let ipa) = derleyici.durum {
-                    ShareLink(item: ipa) {
-                        Label("IPA'yı paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
+                if case .bitti(let ipa) = derleyici.durum { paylas(ipa) }
             }
             .fontWeight(.semibold)
             .controlSize(.large)
+            if case .bitti = derleyici.durum, let u = derleyici.kurulacak {
+                HStack(spacing: 12) {
+                    Button { kurulum.ayarla(u); kurAcik = true } label: { Text("Telefona kur").frame(maxWidth: .infinity) }
+                    Button { kurulum.ayarla(u); arkadasAcik = true } label: { Text("Arkadaşına kur").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(.bordered)
+                .fontWeight(.semibold)
+                .controlSize(.large)
+            }
         }
         .padding()
         .background(.bar)
+    }
+
+    private func paylas(_ ipa: URL) -> some View {
+        ShareLink(item: ipa) { Label("Paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
     }
 }
 

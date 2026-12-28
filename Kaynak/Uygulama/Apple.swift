@@ -150,6 +150,26 @@ struct AppleBaglantisi {
         return sonuc + " Onda da çalışması için uygulamayı yeniden derle."
     }
 
+    struct Telefon: Identifiable { let id: String, ad: String, model: String, udid: String, etkin: Bool }
+    func telefonListesi() async throws -> [Telefon] {
+        try await istek("GET", "devices", sorgu: ["limit": "200"]).filter { $0.ozellik["platform"] as? String == "IOS" }.map {
+            Telefon(id: $0.id, ad: $0.ozellik["name"] as? String ?? "iPhone", model: $0.ozellik["model"] as? String ?? "iPhone", udid: $0.ozellik["udid"] as? String ?? "", etkin: $0.ozellik["status"] as? String == "ENABLED")
+        }
+    }
+    /// Telefonu hesaba kaydeder; eski profiller yeni telefonu içermediği için unutulur.
+    func telefonEkle(ad: String, udid: String) async throws {
+        if let v = try await telefonListesi().first(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame }) {
+            if !v.etkin { _ = try await istek("PATCH", "devices/" + v.id, veri: ["type": "devices", "id": v.id, "attributes": ["status": "ENABLED"]]) }
+        } else {
+            let y = try await istek("POST", "devices", veri: ["type": "devices", "attributes": ["name": String(ad.prefix(50)), "platform": "IOS", "udid": udid]])
+            if let d = y.first?.ozellik["status"] as? String, d != "ENABLED" { Self.profilleriUnut(); throw Hata.mesaj("Telefon kaydedildi ama Apple henüz etkinleştirmedi. Bu birkaç gün sürebilir, sonra yeniden derle.") }
+        }
+        Self.profilleriUnut()
+    }
+    private static func profilleriUnut() {
+        for u in (try? FileManager.default.contentsOfDirectory(at: klasor, includingPropertiesForKeys: nil)) ?? [] where u.pathExtension == "json" { try? FileManager.default.removeItem(at: u) }
+    }
+
     /// Kaydetmeden önce anahtarın gerçekten çalıştığını gösterir.
     func denetle() async throws -> String {
         let s = try await sertifika(), t = try await telefonlar()

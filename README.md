@@ -2,7 +2,7 @@
 
 Kodu iPhone'un içinde derleyip IPA'ya çeviren uygulama. MGLabs by Mahsun.
 
-**Şu an:** tek dosyalık Objective-C uygulamasını telefonda derler; imzasız (SideStore) ya da Ad Hoc imzalı IPA verir. Kendini uygulama içinden günceller.
+**Şu an:** tek dosyalık Objective-C uygulamasını telefonda derler; imzasız (SideStore) ya da Ad Hoc imzalı IPA verir. Ad Hoc uygulamaları bilgisayarsız kurar: bu telefona ya da aynı Wi-Fi'daki kayıtlı bir telefona. Kendini uygulama içinden günceller.
 
 Sıradaki: Swift · zip içe aktarma ve Xcode projesi dönüştürme (Storyboard ve Core Data dahil) · kod editörü.
 

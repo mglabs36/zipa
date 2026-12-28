@@ -79,6 +79,11 @@ jobs:
           fi
           A=insa/Build/Products/Release-iphoneos/Zipa.app; ls -lh "$A"; test -f "$A/MiniSDK/include/ZipaUI.h"
           mkdir Payload && cp -R "$A" Payload/ && zip -qry Zipa-imzasiz.ipa Payload
+      - name: Yerel kurulum sunucusunu dene
+        run: |
+          c++ -std=c++17 -O2 -w -c Kaynak/Motor/Imzalayici.cpp -o imzalayici.o
+          { swiftc -swift-version 5 -parse-as-library -import-objc-header Kaynak/Motor/Kopru.h Kaynak/Uygulama/YerelSunucu.swift deneme/sunucu.swift imzalayici.o -lc++ -o sunucu-dene && perl -e 'alarm 90; exec @ARGV' ./sunucu-dene; } > sunucu.log 2>&1 || { cat sunucu.log; grep -E 'error' sunucu.log | grep -v '^::' | head -20 | sed 's/^/::error::/'; tail -3 sunucu.log | sed 's/^/::error::/'; exit 1; }
+          cat sunucu.log
       - name: Ad Hoc imzala
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

@@ -25,3 +25,8 @@ extern "C" char *zipa_paketle(const char *program, const char *infoPlist, const 
 }
 extern "C" void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc) { Rsa r = rsaTuret(ozel, acik); memcpy(sonuc, r.n.data(), 256); memcpy(sonuc + 256, r.d.data(), 256); }
 extern "C" size_t zipa_sertifika_istegi(const uint8_t *anahtar, uint8_t *sonuc) { Veri v = sertifikaIstegi(anahtarOku(anahtar), "MGLabs"); if (v.size() > 2048) return 0; memcpy(sonuc, v.data(), v.size()); return v.size(); }
+extern "C" size_t zipa_sunucu_sertifikasi(const uint8_t *kok, const uint8_t *acik, size_t boy, const uint8_t *ipler, size_t n, const uint8_t *seri, int64_t bas, int64_t bit, uint8_t *sonuc) {
+    std::vector<Veri> ip; for (size_t i = 0; i < n; i++) ip.emplace_back(ipler + 4 * i, ipler + 4 * i + 4);
+    Veri v = sunucuSertifikasi(anahtarOku(kok), acik ? Veri(acik, acik + boy) : Veri(), !acik, ip, Veri(seri, seri + 16), time_t(bas), time_t(bit));
+    if (v.size() > 2048) return 0; memcpy(sonuc, v.data(), v.size()); return v.size();
+}

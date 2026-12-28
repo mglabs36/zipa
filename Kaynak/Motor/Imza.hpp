@@ -37,6 +37,30 @@ inline Veri sertifikaIstegi(const Rsa &a, const std::string &ad) {
     Veri im = rsaImzala(a, bilgi); im.insert(im.begin(), 0); return dizi({bilgi, dizi({kRsaSha, kNull}), der(3, im)});
 }
 
+/// Uygulamayı telefona kurarken kullanılan yerel sunucunun sertifikaları. acik: PKCS#1 açık anahtar (DER).
+/// Kök sertifika yalnızca ev içi ağ adresleri için geçerlidir; başka hiçbir site adına kullanılamaz.
+inline Veri sunucuSertifikasi(const Rsa &kok, const Veri &acik, bool kokMu, const std::vector<Veri> &ipler, const Veri &seri, time_t bas, time_t bit) {
+    auto kisaOid = [](uint8_t n) { return oid({0x55, 0x1d, n}); }; const Veri evet = {1, 1, 0xff};
+    auto ek = [&](uint8_t n, bool kritik, const Veri &v) { return kritik ? dizi({kisaOid(n), evet, der(4, v)}) : dizi({kisaOid(n), der(4, v)}); };
+    auto ad = [](const char *a) { return dizi({dizi({dizi({oid({0x55, 4, 3}), der(12, veri(a))})}, 0x31)}); };
+    auto zaman = [](time_t z) { char t[20]; struct tm g; gmtime_r(&z, &g); strftime(t, sizeof t, "%y%m%d%H%M%SZ", &g); return der(23, veri(t)); };
+    auto bilgi = [](const Veri &a) { Veri b = a; b.insert(b.begin(), 0); return dizi({dizi({kRsa, kNull}), der(3, b)}); };
+    const Veri kokAcik = dizi({tamsayi(kok.n), tamsayi({1, 0, 1})}), kokNo = sha1(kokAcik);
+    Veri e;
+    if (kokMu) {
+        ekle(e, ek(19, true, dizi({evet, tamsayi({0})}))); ekle(e, ek(15, true, {3, 2, 1, 6})); ekle(e, ek(14, false, der(4, kokNo)));
+        Veri izin = dizi({der(0x82, veri("zipa.invalid"))}); // hiçbir gerçek alan adına izin yok
+        for (auto &a : std::vector<Veri>{{127,0,0,1,255,255,255,255}, {10,0,0,0,255,0,0,0}, {172,16,0,0,255,240,0,0}, {192,168,0,0,255,255,0,0}}) ekle(izin, dizi({der(0x87, a)}));
+        ekle(e, ek(30, true, dizi({der(0xa0, izin)})));
+    } else {
+        Veri adlar; for (auto &i : ipler) ekle(adlar, der(0x87, i));
+        ekle(e, ek(15, true, {3, 2, 5, 0xa0})); ekle(e, ek(37, false, dizi({oid({0x2b, 6, 1, 5, 5, 7, 3, 1})}))); ekle(e, ek(17, false, der(0x30, adlar)));
+        ekle(e, ek(35, false, dizi({der(0x80, kokNo)}))); ekle(e, ek(14, false, der(4, sha1(acik))));
+    }
+    Veri t = dizi({der(0xa0, tamsayi({2})), tamsayi(seri), dizi({kRsaSha, kNull}), ad("Zipa Kurulum"), dizi({zaman(bas), zaman(bit)}), ad(kokMu ? "Zipa Kurulum" : "Zipa"), bilgi(kokMu ? kokAcik : acik), der(0xa3, der(0x30, e))});
+    Veri im = rsaImzala(kok, t); im.insert(im.begin(), 0); return dizi({t, dizi({kRsaSha, kNull}), der(3, im)});
+}
+
 inline std::string b64(const Veri &v) { static const char *t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; std::string s; for (size_t i = 0; i < v.size(); i += 3) { uint32_t x = v[i] << 16 | (i + 1 < v.size() ? v[i+1] << 8 : 0) | (i + 2 < v.size() ? v[i+2] : 0); s += t[x >> 18]; s += t[x >> 12 & 63]; s += i + 1 < v.size() ? t[x >> 6 & 63] : '='; s += i + 2 < v.size() ? t[x & 63] : '='; } return s; }
 inline std::string kacis(const std::string &s) { std::string o; for (char c : s) if (c == '&') o += "&amp;"; else if (c == '<') o += "&lt;"; else if (c == '>') o += "&gt;"; else o += c; return o; }
 inline const std::string kPlist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n";

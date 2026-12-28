@@ -18,6 +18,8 @@ char *zipa_paketle(const char *program, const char *infoPlist, const ZipaImza *i
 void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc);
 /// Sertifika isteği (CSR, DER). sonuc en az 2048 bayt olmalı; uzunluk döner.
 size_t zipa_sertifika_istegi(const uint8_t *anahtar, uint8_t *sonuc);
+/// Yerel kurulum sunucusunun sertifikası (DER). acik NULL ise kök sertifika üretilir. ipler: dörder bayt. sonuc en az 2048 bayt; uzunluk döner.
+size_t zipa_sunucu_sertifikasi(const uint8_t *kokAnahtar, const uint8_t *acik, size_t acikBoy, const uint8_t *ipler, size_t ipSayisi, const uint8_t *seri16, int64_t baslangic, int64_t bitis, uint8_t *sonuc);
 void zipa_birak(char *metin);
 #ifdef __cplusplus
 }
