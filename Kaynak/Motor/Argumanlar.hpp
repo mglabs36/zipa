@@ -8,7 +8,7 @@ constexpr const char *kEnDusukIOS = "16.0";
 constexpr const char *kSdkSurumu = "18.0";
 
 /// Derlenecek uygulama: tek deneme dosyası da, zip'ten gelen çok dosyalı proje de aynı yoldan geçer.
-struct Is { std::vector<std::string> kaynaklar, basliklar; std::string modul = "Uygulama", kopru, enDusuk = kEnDusukIOS, swiftSurumu = "5"; bool kutuphane = false; };
+struct Is { std::vector<std::string> kaynaklar, basliklar; std::string modul = "Uygulama", kopru, enDusuk = kEnDusukIOS, swiftSurumu = "5"; bool kutuphane = false, iyilestir = true; };
 inline bool biter(const std::string &s, const std::string &u) { return s.size() > u.size() && s.compare(s.size() - u.size(), u.size(), u) == 0; }
 
 /// Bir Objective-C, C ya da C++ dosyası için clang -cc1 ayarları
@@ -31,13 +31,17 @@ inline std::vector<std::string> derlemeAyarlari(const Is &is, const std::string 
 inline std::vector<std::string> swiftAyarlari(const Is &is, const std::vector<std::string> &kaynaklar, const std::string &nesne, const std::string &sdk, const std::string &swift, const std::string &onbellek) {
     std::vector<std::string> a = {"-c"}; a.insert(a.end(), kaynaklar.begin(), kaynaklar.end());
     for (auto &x : std::vector<std::string>{"-target", "arm64-apple-ios" + is.enDusuk, "-target-sdk-version", kSdkSurumu,
-            "-sdk", sdk, "-resource-dir", swift, "-module-cache-path", onbellek, "-module-name", is.modul, "-swift-version", is.swiftSurumu, "-O",
+            "-sdk", sdk, "-resource-dir", swift, "-module-cache-path", onbellek, "-module-name", is.modul, "-swift-version", is.swiftSurumu, is.iyilestir ? "-O" : "-Onone",
             "-import-objc-header", is.kopru.empty() ? sdk + "/include/ZipaSwift.h" : is.kopru, "-Xcc", "-I" + sdk + "/include", "-Xcc", "-fobjc-arc",
             "-disable-implicit-concurrency-module-import", "-disable-implicit-string-processing-module-import",
             "-disable-objc-attr-requires-foundation-module", "-disable-all-autolinking", "-disable-autolinking-runtime-compatibility",
             "-disable-autolinking-runtime-compatibility-concurrency", "-disable-autolinking-runtime-compatibility-dynamic-replacements",
             "-no-color-diagnostics", "-diagnostic-style", "llvm"}) a.push_back(x);
     for (auto &b : is.basliklar) { a.push_back("-Xcc"); a.push_back("-I" + b); }
+    // Swift ile yazılmış iyileştirme adımları motorda yok; ölü blokları temizleyen adım da onlara bağlı olduğu için kapalı.
+    // code-sinking ölü bloklarla karşılaşınca çöküyor, bu yüzden kapatılır.
+    // İyileştirmesiz yol ise ayrı bir kütüphanedeki (SwiftOnoneSupport) hazır kopyaları aramasın.
+    a.push_back("-Xllvm"); a.push_back(is.iyilestir ? "-sil-disable-pass=code-sinking" : "-sil-disable-pass=use-prespecialized");
     if (is.kutuphane) a.push_back("-parse-as-library");
     a.push_back("-o"); a.push_back(nesne); return a;
 }

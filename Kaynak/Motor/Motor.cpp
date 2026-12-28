@@ -36,7 +36,8 @@ static bool derle(const std::vector<std::string> &ayar, llvm::raw_ostream &os) {
 }
 
 /// Swift derleyicisi hatalarını doğrudan stderr'e yazar; o sırada stderr bir dosyaya yönlendirilip okunur.
-static bool swiftDerle(const std::vector<std::string> &ayar, const std::string &gunlukYolu, llvm::raw_ostream &os) {
+/// coktu: kod hatası değil, derleyicinin kendisi durdu.
+static bool swiftDerle(const std::vector<std::string> &ayar, const std::string &gunlukYolu, llvm::raw_ostream &os, bool &coktu) {
     int eski = dup(2), f = open(gunlukYolu.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
     if (f >= 0) { dup2(f, 2); close(f); }
     int kod = 1; llvm::CrashRecoveryContext c;
@@ -44,7 +45,7 @@ static bool swiftDerle(const std::vector<std::string> &ayar, const std::string &
     llvm::errs().flush(); fflush(stderr);
     if (eski >= 0) { dup2(eski, 2); close(eski); }
     std::vector<uint8_t> v; zipa::dosyaOku(gunlukYolu, v); os << llvm::StringRef(reinterpret_cast<const char *>(v.data()), v.size());
-    if (!saglam) os << "Swift derleyicisi beklenmedik şekilde durdu.\n";
+    coktu = !saglam;
     return saglam && kod == 0;
 }
 
@@ -70,7 +71,13 @@ extern "C" bool zipa_derle(const ZipaIs *is, const char *klasor, const char *pro
             llvm::CrashRecoveryContext c1;
             if (!c1.RunSafelyOnThread([&] {
                     tamam = true;
-                    if (swift) { nesneler.push_back(d + "/swift.o"); tamam = swiftDerle(zipa::swiftAyarlari(z, sw, nesneler[0], sd, sd + "/swift", d + "/onbellek"), d + "/swift.log", os); }
+                    if (swift) {
+                        nesneler.push_back(d + "/swift.o"); bool coktu = false;
+                        for (bool iyi : {true, false}) { // iyileştirme adımlarından biri çökerse iyileştirmesiz yeniden denenir
+                            z.iyilestir = iyi; tamam = swiftDerle(zipa::swiftAyarlari(z, sw, nesneler[0], sd, sd + "/swift", d + "/onbellek"), d + "/swift.log", os, coktu);
+                            if (!coktu) break; os << (iyi ? "İyileştirme sırasında sorun çıktı, iyileştirmesiz yeniden denendi.\n" : "Swift derleyicisi beklenmedik şekilde durdu.\n");
+                        }
+                    }
                     // İlk hatada durmak yerine bütün dosyaların hataları birlikte gösterilir.
                     for (size_t i = 0; i < digerleri.size(); i++) { nesneler.push_back(d + "/n" + std::to_string(i) + ".o"); tamam &= derle(zipa::derlemeAyarlari(z, digerleri[i], nesneler.back(), sd), os); }
                 }, 64u << 20)) {

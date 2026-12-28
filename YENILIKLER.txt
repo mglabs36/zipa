@@ -1,1 +1,1 @@
-Artık projenin zip dosyasını ekleyebilirsin: Zipa açar, project.yml ya da Xcode projesini kendi düzenine çevirir. Birden fazla dosyalı projeler derleniyor. SwiftUI gibi Apple modülleri için SDK hâlâ gerekli.
+Birden fazla dosyalı Swift projelerinde derleyicinin durması düzeltildi. Zip dosyası eklemek için ana ekrandaki düğmeyi kullan.
