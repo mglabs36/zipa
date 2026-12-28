@@ -1,0 +1,29 @@
+name: Swift temel kütüphanesi
+# Açık kaynak Swift paketinden iPhone temel kütüphanesini alır ve telefondaki ayarların aynısıyla örneği derleyip bağlar.
+on:
+  push:
+    branches: [main, swift]
+    paths: ['.github/workflows/swift-kaynak.yml', 'araclar/swift-kaynak-yap.sh', 'MiniSDK/**', 'Kaynak/Motor/Argumanlar.hpp']
+permissions:
+  contents: write
+concurrency: { group: swift-kaynak, cancel-in-progress: true }
+env: { S: "6.3.3", CIKTI: "swift-kaynak-6.3.3-1", MOTOR: "motor-swift-6.3.3-1" }
+jobs:
+  swift-kaynak:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hazırla ve dene
+        run: |
+          bash araclar/swift-kaynak-yap.sh > k.log 2>&1 && KOD=0 || KOD=$?
+          cat k.log | tail -150
+          T=notice; [ $KOD = 0 ] || T=error
+          python3 -c 'import sys;print("::'$T'::"+open("k.log").read()[-24000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          exit $KOD
+      - name: Sakla
+        run: |
+          tar -czf swift-kaynak.tar.gz swift
+          gh release view "$CIKTI" >/dev/null 2>&1 || gh release create "$CIKTI" --prerelease --title "Swift temel kütüphanesi ($S)" --notes "Zipa'nın içine konan açık kaynak Swift temel kütüphanesi bildirimleri. Kurulacak bir uygulama değildir. Swift, Apache 2.0 lisansıyla dağıtılır. Apple SDK'sı içermez."
+          gh release upload "$CIKTI" swift-kaynak.tar.gz --clobber
