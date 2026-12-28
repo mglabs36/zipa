@@ -1,0 +1,2 @@
+# Telefona kur ile bu telefona kurulabilen uygulamalar: Bundle ID ve iOS'un soracağı ad
+com.mglabs.zipa.deneme İlk Uygulamam

@@ -1,1 +1,1 @@
-Telefona kur düzeltildi: Zipa artık kurulum sunucusunun çalıştığını gördükten sonra iOS'a haber veriyor.
+Telefona kur yeni yöntemle çalışıyor: iOS kurulum bilgisini dışarıdan, uygulamayı telefonun kendisinden alıyor.

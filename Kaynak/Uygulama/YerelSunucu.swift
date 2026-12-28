@@ -134,8 +134,10 @@ final class YerelSunucu {
 
     var httpKok: String { "http://\(adres):\(Self.httpKapi)/\(yol)" }
     var httpsKok: String { "https://\(adres):\(Self.httpsKapi)/\(yol)" }
-    var kurulumBaglantisi: URL? { URL(string: Self.itms(httpsKok)) }
-    private static func itms(_ kok: String) -> String { "itms-services://?action=download-manifest&url=" + (kok + "/kur.plist").addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+    /// iOS, kurulum bilgisini (manifest) telefonun kendi adresinden almayı reddeder ("The manifest URL isn't external").
+    /// Bu telefona kurarken bilgi dosyası dışarıdan, uygulamanın kendisi 127.0.0.1'den gelir.
+    static func disBilgi(_ kimlik: String, http: Bool) -> URL { URL(string: "https://raw.githubusercontent.com/mglabs36/zipa/gh-pages/yerel/\(kimlik)\(http ? "-http" : "").plist")! }
+    static func itms(_ bilgi: String) -> String { "itms-services://?action=download-manifest&url=" + bilgi.addingPercentEncoding(withAllowedCharacters: .alphanumerics.intersection(.init(charactersIn: Unicode.Scalar(0)..<Unicode.Scalar(128))))! }
 
     /// Wi-Fi ya da kişisel erişim noktası adresi
     static func agAdresi() -> String? {
@@ -276,6 +278,7 @@ final class YerelSunucu {
                     return
                 }
             } else if v.count > 65536 { c.cancel(); return }
+            if let hata { self.olay?("Bağlantı yarıda kaldı: \(hata)") }
             if bitti || hata != nil { c.cancel() } else { self.al(c, v) }
         }
     }
@@ -286,7 +289,9 @@ final class YerelSunucu {
         c.send(content: v, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })
     }
     private func yanitla(_ c: NWConnection, _ yontem: String, _ hedef: String, _ b: [String: String], _ govde: Data) {
-        let on = "/" + yol, y = hedef.components(separatedBy: "?")[0], bas = yontem == "HEAD"
+        let bas = yontem == "HEAD"; var y = hedef.components(separatedBy: "?")[0]; let on = "/" + yol
+        // dışarıdaki bilgi dosyası rastgele yolu bilemez; bu sabit yol yalnızca telefonun kendisine açıktır
+        if !agAcik, y == "/yerel/uygulama.ipa" { y = on + "/uygulama.ipa" }
         guard y == on || y.hasPrefix(on + "/") else { gonder(c, "404 Not Found"); return }
         let ayar = "application/x-apple-aspen-config"
         switch (y.dropFirst(on.count), yontem) {
@@ -299,7 +304,7 @@ final class YerelSunucu {
                 gonder(c, "301 Moved Permanently", ["Location": httpsKok + "/tamam"])
             } else { gonder(c, "400 Bad Request") }
         case (_, "POST"): gonder(c, "405 Method Not Allowed")
-        case ("", _), ("/", _): sayfa(c, Self.anaSayfa(ad: uygulama?.ad, kurulum: Self.itms(httpsKok), https: httpsKok, http: httpKok), bas)
+        case ("", _), ("/", _): sayfa(c, Self.anaSayfa(ad: uygulama?.ad, kurulum: Self.itms(httpsKok + "/kur.plist"), https: httpsKok, http: httpKok), bas)
         case ("/tamam", _): sayfa(c, "<h1>Telefonun tanındı ✓</h1><p>Zipa'yı kullanan arkadaşın seni eklesin. Ekledikten sonra ilk sayfaya dönüp <b>Uygulamayı yükle</b>'ye bas.</p><a class=d href=\"\(httpKok)\">İlk sayfaya dön</a>", bas)
         case ("/zipa.mobileconfig", _):
             if let p = try? SunucuKimligi.profil() { olay?("Sertifika indirildi"); gonder(c, "200 OK", ["Content-Type": ayar], p, bas: bas) } else { gonder(c, "500 Internal Server Error") }

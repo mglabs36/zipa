@@ -20,6 +20,8 @@ func dur(_ m: String) -> Never { print("::error::Sunucu denemesi: \(m)"); exit(1
             let (a, _) = try await al(s.httpKok); guard String(decoding: a, as: UTF8.self).contains("Çiçek &amp; &lt;Böcek&gt;") else { dur("sayfa") }
             let (m, _) = try await al(s.httpsKok + "/kur.plist"); guard String(decoding: m, as: UTF8.self).contains("com.a.b") else { dur("manifest") }
             let (t, tc) = try await al(s.httpsKok + "/uygulama.ipa"); guard t == icerik, tc.statusCode == 200 else { dur("ipa") }
+            for k in ["https://127.0.0.1:8443", "http://127.0.0.1:8017"] { let (d, _) = try await al(k + "/yerel/uygulama.ipa"); guard d == icerik else { dur("yerel yol \(k)") } }
+            guard YerelSunucu.itms("https://a.b/ç.plist?x=1") == "itms-services://?action=download-manifest&url=https%3A%2F%2Fa%2Eb%2F%C3%A7%2Eplist%3Fx%3D1" else { dur("bağlantı \(YerelSunucu.itms("https://a.b/ç.plist?x=1"))") }
             let (p, pc) = try await al(s.httpsKok + "/uygulama.ipa", ["Range": "bytes=1000-1999"]); guard pc.statusCode == 206, p == icerik[1000..<2000] else { dur("parça") }
             let (_, x) = try await al("http://127.0.0.1:8017/yanlis"); guard x.statusCode == 404 else { dur("yanlış adres açıldı") }
             let g = Data([0x30, 0x80, 1, 2]) + (try PropertyListSerialization.data(fromPropertyList: ["UDID": "00008160-0000000000000001", "PRODUCT": "iPhone17,1"], format: .xml, options: 0)) + Data([0, 0])

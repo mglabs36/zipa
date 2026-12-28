@@ -31,11 +31,19 @@ final class Kurulum: ObservableObject {
     private func ac(_ u: URL?) { guard let u else { return }; sureBitti(); sureIste(); UIApplication.shared.open(u) }
 
     func sertifikaIndir() async { if await baslat(ag: false) { ac(URL(string: sunucu.httpKok + "/zipa.mobileconfig")) } }
-    func telefonaKur() async {
-        olaylar = []
-        guard await baslat(ag: false), let u = sunucu.kurulumBaglantisi else { return }
+    func telefonaKur(http: Bool = false) async {
+        olaylar = []; hata = ""
+        guard let u = sunucu.uygulama, await baslat(ag: false) else { return }
         olaylar.append("Sunucu çalışıyor")
-        olaylar.append("iOS'a kurulum isteği gönderildi"); ac(u)
+        let bilgi = YerelSunucu.disBilgi(u.kimlik, http: http)
+        var i = URLRequest(url: bilgi); i.cachePolicy = .reloadIgnoringLocalCacheData; i.timeoutInterval = 15
+        do {
+            let (_, y) = try await URLSession.shared.data(for: i)
+            guard (y as? HTTPURLResponse)?.statusCode == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Şimdilik yalnızca com.mglabs.zipa.deneme bu telefona kurulabiliyor."; return }
+        } catch { hata = "Kurulum bilgisi alınamadı: \(error.localizedDescription)"; return }
+        olaylar.append("Kurulum bilgisi hazır (\(http ? "HTTP" : "HTTPS"))")
+        ac(URL(string: YerelSunucu.itms(bilgi.absoluteString)))
+        olaylar.append("iOS'a kurulum isteği gönderildi")
     }
 }
 
@@ -57,6 +65,7 @@ struct TelefonaKurEkrani: View {
                 case true?:
                     Section {
                         Button { Task { await kurulum.telefonaKur() }; basladi = true } label: { Label("\(ad) uygulamasını kur", systemImage: "arrow.down.app.fill") }
+                        if basladi { Button("Olmadıysa diğer yoldan dene") { Task { await kurulum.telefonaKur(http: true) } } }
                     } footer: { Text(basladi ? "Yükle'ye bastıktan sonra ana ekrana dön, kurulum orada biter. Zipa'yı kapatma." : "iOS onay isteyecek.") }
                 case false?:
                     Section {
