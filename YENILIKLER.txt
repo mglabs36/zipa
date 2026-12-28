@@ -1,1 +1,1 @@
-İmza artık derleme bittikten sonra soruluyor. Yanlış seçersen projenin menüsünden Farklı imzala, baştan derlemeden değişir.
+Güvenlik düzeltmeleri: kötü niyetli bir proje başka bir uygulamanın yerine geçemez, başka projelerinin dosyalarına uzanamaz. Klasörsüz iki zip artık birbirinin yerine geçmez.

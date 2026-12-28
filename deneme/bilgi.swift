@@ -9,5 +9,20 @@ esit(p["UISupportedInterfaceOrientations"], ["UIInterfaceOrientationPortrait"] a
 b["enDusuk"] = "15.0"; b["ekBilgi"] = ["Surum": "$(MARKETING_VERSION)-${PRODUCT_BUNDLE_IDENTIFIER} $5", "L": ["$(PRODUCT_NAME)", 3], "UIFileSharingEnabled": true, "Bos": NSNull()] as [String: Any]
 p = ProjeBilgi.olustur(b, kok: kok, ad: "A", kimlik: "com.a.b")
 esit(p["Surum"], "1.0-com.a.b $5" as NSString, "değişken"); esit(p["L"], ["Zar", 3] as NSArray, "liste"); esit(p["UIFileSharingEnabled"], true as NSNumber, "mantık"); esit(p["MinimumOSVersion"], "16.0" as NSString, "en düşük")
+func dogru(_ d: Bool, _ ne: String) { if !d { print("HATA \(ne)"); exit(1) } }
+dogru(ProjeBilgi.disariTasan(b) == nil, "normal proje dışarı taşıyor sayıldı")
+dogru(ProjeBilgi.icinde("P", "../Ortak/a.swift") && ProjeBilgi.icinde(".", ".") && !ProjeBilgi.icinde("P", "../../x") && !ProjeBilgi.icinde(".", "a/../../x"), "yol sınırı")
+for (k, v) in [("kaynaklar", ["../../x.swift"] as Any), ("dosyalar", ["x": "../../../x"]), ("dosyalar", ["../x": "x"]), ("simgeDosyasi", "../../x.png")] { var d = b; d[k] = v; dogru(ProjeBilgi.disariTasan(d) != nil, "dışarı taşan \(k)") }
+dogru(ProjeBilgi.ayni(b, b) && !ProjeBilgi.ayni(["hedef": "kaynak", "kimlik": ""], ["hedef": "kaynak", "kimlik": ""]), "aynı proje")
+let gecici = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+func paket(_ ana: String, _ ek: String) throws -> URL {
+    let k = gecici.appendingPathComponent(UUID().uuidString), app = k.appendingPathComponent("Payload/A.app"), e = app.appendingPathComponent("PlugIns/E.appex")
+    try FileManager.default.createDirectory(at: e, withIntermediateDirectories: true)
+    for (u, i) in [(app, ana), (e, ek)] { try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": i], format: .binary, options: 0).write(to: u.appendingPathComponent("Info.plist")) }
+    return k
+}
+let iyi = try paket("com.a.b", "com.a.b.ek"), baska = try paket("com.a.baska", "com.a.baska.ek"), ekiBaska = try paket("com.a.b", "com.a.bc")
+dogru(ProjeBilgi.kimlikSorunu(iyi, beklenen: "com.a.b") == nil, "doğru Bundle ID geri çevrildi")
+for k in [baska, ekiBaska, gecici] { dogru(ProjeBilgi.kimlikSorunu(k, beklenen: "com.a.b") != nil, "yanlış Bundle ID kabul edildi") }
 _ = try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)
 print("Info.plist birleştirme tamam: \(p.count) anahtar")

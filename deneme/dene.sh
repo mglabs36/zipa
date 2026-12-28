@@ -15,5 +15,21 @@ d = json.load(open(sys.argv[1])); print(d)
 assert d["kimlik"] == "com.mglabs.zipa.zar" and d["ad"] == "Zar" and len(d["kaynaklar"]) == 4 and d["moduller"] == [] and d["notlar"] == []
 assert d["simgeDosyasi"].endswith("zar.png") and d["kopru"] == "Kaynak/Kopru.h" and d["basliklar"] == ["Kaynak", "Kaynak/Hesap"]
 P
+# zip'in dışını gösteren yollar tarife girmesin, zip içindeki ortak klasör çalışsın
+mkdir -p $T/k/gelen/P/S $T/k/gelen/Ortak $T/k/baska; echo 'let a = 1' | tee $T/k/gelen/P/S/a.swift $T/k/gelen/Ortak/b.swift > $T/k/baska/sir.swift; echo '<plist/>' > $T/k/baska/I.plist
+cat > $T/k/gelen/P/project.yml <<Y
+targets:
+  K:
+    type: application
+    platform: iOS
+    sources: [S, ../Ortak, ../../baska, {path: ../../baska, type: folder}, $T/k/baska/sir.swift]
+    settings: {base: {PRODUCT_BUNDLE_IDENTIFIER: a.b, INFOPLIST_FILE: ../../baska/I.plist, SWIFT_OBJC_BRIDGING_HEADER: ../../baska/sir.swift}}
+Y
+$T/p $T/k/gelen > $T/k.json
+python3 - $T/k.json <<'P'
+import json, sys
+d = json.load(open(sys.argv[1])); assert d["kaynaklar"] == ["../Ortak/b.swift", "S/a.swift"] and d["dosyalar"] == {} and "kopru" not in d and "bilgiDosyasi" not in d, d
+assert any("Zip'in dışını" in n["metin"] for n in d["notlar"]), d
+P
 mapfile -t D < <($T/a d deneme/zar/Kaynak/Hesap/Istatistik.m $T/i.o MiniSDK deneme/zar/Kaynak/Hesap); clang -cc1 -Werror "${D[@]}"
 file $T/uyg; ls -l $T/uyg; echo $T

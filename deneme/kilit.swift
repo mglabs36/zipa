@@ -6,4 +6,6 @@ let k = Data(base64Encoded: ProcessInfo.processInfo.environment["ZIPA_ANAHTAR"]!
 try (a[1] == "kilitle" ? MacKilidi.kilitle(v, k) : MacKilidi.ac(v, k)).write(to: URL(fileURLWithPath: a[3]))
 let p: [String: Any] = ["g": ["g1"], "keychain-access-groups": ["T.*"], "s": "T.com.a"]
 let r = Yetkiler.sec(istenen: ["g": ["g1", "g2"], "keychain-access-groups": ["$(AppIdentifierPrefix)com.x"], "s": "$(TeamIdentifierPrefix)com.a", "yok": true], profil: p, takim: "T")
+let z = Yetkiler.sec(istenen: ["keychain-access-groups": ["$(AppIdentifierPrefix)com.mglabs.zipa", "$(AppIdentifierPrefix)*", "T.com.x"]], profil: p, takim: "T")
+guard z.olan["keychain-access-groups"] as? [String] == ["T.com.x"], z.eksik == ["keychain-access-groups"], Yetkiler.zipaninKimligi("com.mglabs.zipa"), !Yetkiler.zipaninKimligi("com.mglabs.zipa.zar") else { print("HATA Zipa'nın Keychain'i", z); exit(1) }
 guard r.olan["g"] as? [String] == ["g1"], r.olan["keychain-access-groups"] as? [String] == ["T.com.x"], r.olan["s"] as? String == "T.com.a", r.eksik == ["g", "yok"] else { print("HATA izinler", r); exit(1) }

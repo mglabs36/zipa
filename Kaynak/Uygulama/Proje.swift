@@ -41,7 +41,7 @@ struct Proje: Identifiable {
     var basliklar: [String] { liste("basliklar") }
     var kopru: String? { bilgi["kopru"] as? String }
     var dosyalar: [String: String] { bilgi["dosyalar"] as? [String: String] ?? [:] }
-    var simge: URL? { (bilgi["simgeDosyasi"] as? String).map { kok.appendingPathComponent($0) } }
+    var simge: URL? { (bilgi["simgeDosyasi"] as? String).flatMap { ProjeBilgi.icinde(yazi("kok"), $0) ? $0 : nil }.map { kok.appendingPathComponent($0) } }
     var notlar: [ProjeNotu] { (bilgi["notlar"] as? [[String: String]] ?? []).map { ProjeNotu(tur: $0["tur"] ?? "", metin: $0["metin"] ?? "") } }
 
     /// Hiçbir yolda derlenemeyecek projeler (Flutter, Capacitor)
@@ -111,12 +111,11 @@ final class ProjeDeposu: ObservableObject {
                 defer { zipa_birak(c) }
                 guard let c, var b = (try? JSONSerialization.jsonObject(with: Data(bytes: c, count: strlen(c)))) as? [String: Any] else { throw Sorun("Proje okunamadı.") }
                 if let h = b["hata"] as? String { throw Sorun(h) }
-                let hedef = b["hedef"] as? String, kimlik = b["kimlik"] as? String
                 if let n = nereden {
                     b["kaynakDepo"] = ["depo": n.depo, "dal": n.dal]
                     if b["tur"] as? String == "Kaynak klasörü" { b["ad"] = n.ad } // zip'in klasör adı her seferinde değişir
-                }
-                let ayni = eskiler.first { $0.bilgi["hedef"] as? String == hedef && $0.bilgi["kimlik"] as? String == kimlik } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
+                } else if b["tur"] as? String == "Kaynak klasörü", b["kok"] as? String == "." { b["ad"] = zip.deletingPathExtension().lastPathComponent } // üst klasörü olmayan zip
+                let ayni = eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
                 if let e = ayni { for k in ["secilenAd", "secilenKimlik", "imzali", "guncelleme"] { b[k] = e.bilgi[k] } }
                 // Yeni kodun sürümü daha ilerideyse o kullanılır
                 if let s = ayni?.bilgi["secilenSurum"] as? String, s.compare(b["surum"] as? String ?? "0", options: .numeric) == .orderedDescending { b["secilenSurum"] = s }

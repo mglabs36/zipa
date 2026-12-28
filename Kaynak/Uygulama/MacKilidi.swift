@@ -10,6 +10,10 @@ enum MacKilidi {
 
 /// Uygulamanın istediği izinlerden Apple profilinin verdiklerini seçer.
 enum Yetkiler {
+    static let zipa = "com.mglabs.zipa"
+    static func zipaninKimligi(_ k: String) -> Bool { k.caseInsensitiveCompare(zipa) == .orderedSame }
+    /// Zipa'nın Keychain'i (Apple ve GitHub anahtarları) ile hepsini kapsayan * grubu hiçbir projeye verilmez
+    private static func yasak(_ anahtar: String, _ s: String, _ takim: String) -> Bool { anahtar == "keychain-access-groups" && (s.contains("*") || s.caseInsensitiveCompare(takim + "." + zipa) == .orderedSame) }
     /// .mobileprovision imzalı bir zarftır; içindeki plist düz metin durur.
     static func profildeki(_ profil: Data) -> [String: Any] {
         guard let a = profil.range(of: Data("<?xml".utf8)), let b = profil.range(of: Data("</plist>".utf8), in: a.lowerBound..<profil.endIndex),
@@ -22,11 +26,11 @@ enum Yetkiler {
             let v = onek(ham, takim)
             guard let izin = profil[k] else { eksik.append(k); continue }
             if let l = v as? [String] {
-                let izinler = izin as? [String] ?? [izin as? String ?? ""], uyan = l.filter { x in izinler.contains { uyar(x, $0) } }
+                let izinler = izin as? [String] ?? [izin as? String ?? ""], uyan = l.filter { x in !yasak(k, x, takim) && izinler.contains { uyar(x, $0) } }
                 if !uyan.isEmpty { olan[k] = uyan }
                 if uyan.count < l.count { eksik.append(k) }
-            } else if let s = v as? String { if (izin as? [String] ?? [izin as? String ?? ""]).contains(where: { uyar(s, $0) }) { olan[k] = s } else { eksik.append(k) } }
-            else { olan[k] = v }
+            } else if let s = v as? String { if !yasak(k, s, takim), (izin as? [String] ?? [izin as? String ?? ""]).contains(where: { uyar(s, $0) }) { olan[k] = s } else { eksik.append(k) } }
+            else if k == "keychain-access-groups" { eksik.append(k) } else { olan[k] = v }
         }
         return (olan, eksik.sorted())
     }

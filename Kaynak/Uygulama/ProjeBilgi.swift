@@ -4,6 +4,38 @@ import Foundation
 enum ProjeBilgi {
     static func enDusuk(_ s: String) -> String { s.compare("16.0", options: .numeric) == .orderedAscending ? "16.0" : s }
 
+    /// Tarifteki yol, zip'ten açılan klasörün içinde mi kalıyor? kok ve yol o klasöre göredir.
+    static func icinde(_ kok: String, _ yol: String) -> Bool {
+        var derin = 0
+        for p in (kok + "/" + yol).split(separator: "/") where p != "." { derin += p == ".." ? -1 : 1; if derin < 0 { return false } }
+        return true
+    }
+    /// Zip'ten açılan klasörün dışını gösteren ilk yol. Eski sürümle eklenmiş projelerde de bakılır.
+    static func disariTasan(_ b: [String: Any]) -> String? {
+        let kok = b["kok"] as? String ?? "", dosyalar = b["dosyalar"] as? [String: String] ?? [:]
+        let yollar = ["kaynaklar", "basliklar"].flatMap { b[$0] as? [String] ?? [] } + ["kopru", "simgeDosyasi", "bilgiDosyasi"].compactMap { b[$0] as? String } + dosyalar.values
+        return yollar.first { !icinde(kok, $0) } ?? dosyalar.keys.first { !icinde("", $0) }
+    }
+    /// Yeni gelen zip, listedeki bu projenin yenisi mi? Bundle ID'si olmayan projelerin adı (çoğu kez yalnızca klasör adı)
+    /// birbirine benzeyebilir; yanlış projeyi silmemek için onlar ayrı eklenir.
+    static func ayni(_ eski: [String: Any], _ yeni: [String: Any]) -> Bool {
+        guard let k = yeni["kimlik"] as? String, !k.isEmpty, let h = yeni["hedef"] as? String else { return false }
+        return eski["kimlik"] as? String == k && eski["hedef"] as? String == h
+    }
+
+    /// Mac'ten gelen uygulama, Zipa'da görünen Bundle ID'yi taşımalı. Yoksa bir proje başka bir uygulamanın yerine kurulabilir. Sorun yoksa nil.
+    static func kimlikSorunu(_ klasor: URL, beklenen: String) -> String? {
+        let fm = FileManager.default
+        func kimlik(_ u: URL) -> String { ((try? Data(contentsOf: u.appendingPathComponent("Info.plist"))).flatMap { (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? [String: Any] })?["CFBundleIdentifier"] as? String ?? "" }
+        guard let app = (try? fm.contentsOfDirectory(at: klasor.appendingPathComponent("Payload"), includingPropertiesForKeys: nil))?.first(where: { $0.pathExtension == "app" }) else { return "Mac'ten gelen paket boş." }
+        let gelen = kimlik(app)
+        guard gelen == beklenen else { return "Derlenen uygulamanın Bundle ID'si \(gelen.isEmpty ? "yok" : gelen), Zipa'da ise \(beklenen) yazıyor. Başka bir uygulamanın yerine geçmesin diye imzalanmadı. Doğrusu derlenen ise onu Bundle ID alanına yazıp yeniden derle." }
+        for u in fm.enumerator(at: app, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [] where u.pathExtension == "appex" {
+            let k = kimlik(u); if !k.hasPrefix(beklenen + ".") { return "\(u.lastPathComponent) eklentisinin Bundle ID'si (\(k)) uygulamanınkiyle başlamıyor, imzalanmadı." }
+        }
+        return nil
+    }
+
     static func temel(ad: String, kimlik: String, surum: String = "1.0", no: String = "1", enDusuk: String = "16.0", cihaz: [Int] = [1]) -> [String: Any] {
         ["CFBundleIdentifier": kimlik, "CFBundleName": ad, "CFBundleDisplayName": ad, "CFBundleExecutable": "Uygulama",
          "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0", "CFBundleShortVersionString": surum, "CFBundleVersion": no,
