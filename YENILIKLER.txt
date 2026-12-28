@@ -1,1 +1,1 @@
-Derlemeyi iptal edebilirsin. Yanlış imza seçtiysen derleme sürerken değiştir ya da bitince doğrusunu seçip Derle'ye bas, Mac'e yeniden gitmez.
+İmza artık derleme bittikten sonra soruluyor. Yanlış seçersen projenin menüsünden Farklı imzala, baştan derlemeden değişir.

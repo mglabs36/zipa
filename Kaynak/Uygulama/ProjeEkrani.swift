@@ -44,9 +44,8 @@ struct ProjeEkrani: View {
                     AyarAlani("Sürüm", $proje.surum, kod: true)
                 }
                 .disabled(calisiyor)
-                ImzaSecimi(imzali: $proje.imzali, imza: imza).disabled(calisiyor && !derleyici.imzaDegisebilir)
                 if proje.macGerekli && !proje.engelli { Toggle("Uygulama içi güncelleme", isOn: $proje.guncelleme).font(.subheadline).disabled(calisiyor) }
-            } footer: { Text(calisiyor && derleyici.imzaDegisebilir ? "İmza en sonda atılır, derleme sürerken de değiştirebilirsin." : !Proje.surumGecerli(proje.surum) ? "Sürüm yalnızca sayı ve noktadan oluşur, örneğin 1.2 ya da 1.2.3." : "Sürüm her yayından sonra kendiliğinden artar." + (proje.macGerekli && !proje.engelli ? " Uygulama içi güncelleme açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur." : "")) }
+            } footer: { Text(!Proje.surumGecerli(proje.surum) ? "Sürüm yalnızca sayı ve noktadan oluşur, örneğin 1.2 ya da 1.2.3." : "Sürüm her yayından sonra kendiliğinden artar." + (proje.macGerekli && !proje.engelli ? " Uygulama içi güncelleme açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur." : "")) }
             let n = proje.notlar.filter { !proje.macGerekli || $0.tur == "eksik" || $0.tur == "engel" }
             if !n.isEmpty {
                 Section("Dikkat") {
@@ -84,8 +83,6 @@ struct ProjeEkrani: View {
         } message: { Text("Zipa'daki kopyası silinir. Zip dosyan yerinde kalır.") }
         .onAppear { if derleyici.durum == .bekliyor, Derleyici.bekleyen(proje) != nil, hazir { derle() } }
         .onDisappear { if FileManager.default.fileExists(atPath: proje.klasor.path) { depo.kaydet(proje) }; if sayfa == nil { kurulum.durdur() } }
-        .onChange(of: proje.imzali) { yeni in depo.kaydet(proje); derleyici.imzaDegistir(yeni ? imza.hesap : nil) }
-        .onChange(of: imza.hesap) { h in if proje.imzali { derleyici.imzaDegistir(h) } }
         .confirmationDialog("Derleme iptal edilsin mi?", isPresented: $iptalMi, titleVisibility: .visible) {
             Button("Derlemeyi iptal et", role: .destructive) { derleyici.iptal() }
             Button("Sürsün", role: .cancel) {}
@@ -100,7 +97,20 @@ struct ProjeEkrani: View {
         return proje.macGerekli ? "Derlemeye hazır. GitHub'daki Mac'te birkaç dakika sürer." : "Derlemeye hazır. Bu telefonda birkaç saniye sürer."
     }
 
+    /// Ad ya da Bundle ID derlemeden sonra değiştiyse yeniden derlemek gerekir
+    private var imzaSorulsun: Bool { (derleyici.durum == .imzaBekliyor || derleyici.imzadaTakildi) && !calisiyor && (!proje.macGerekli || Derleyici.yenidenImzalanir(proje)) }
+
     @ViewBuilder private var eylemler: some View {
+        if imzaSorulsun {
+            VStack(spacing: 10) {
+                ImzaSorusu(imza: imza) { depo.kaydet(proje); derleyici.imzaSec($0) }
+                if derleyici.durum == .imzaBekliyor, Derleyici.hazirVar(proje) { Button("Vazgeç") { derleyici.imzaVazgec(proje) }.font(.subheadline) }
+                if let g = derleyici.gunlukDosyasi { ShareLink(item: g) { Label("Günlüğü paylaş", systemImage: "square.and.arrow.up") }.font(.subheadline) }
+            }
+            .padding().background(.bar)
+        } else { dugmeler }
+    }
+    private var dugmeler: some View {
         HStack(spacing: 12) {
             if proje.macGerekli && !proje.engelli && mac.hesap == nil {
                 genis("Mac'te derlemeyi ayarla", "desktopcomputer") { sayfa = .mac }.buttonStyle(.borderedProminent)
@@ -125,8 +135,11 @@ struct ProjeEkrani: View {
         Menu {
             Section {
                 Button(action: derle) { Label(ipa == nil ? "Derle" : "Yeniden derle", systemImage: "hammer") }.disabled(!hazir)
-                if proje.imzali, imza.hesap != nil, let m = mac.hesap, Derleyici.yenidenImzalanir(proje) {
-                    Button { depo.kaydet(proje); derleyici.yenidenImzala(proje, m, hesap: imza.hesap!) } label: { Label("Yeni telefonlar için yeniden imzala", systemImage: "signature") }.disabled(calisiyor)
+                if ipa != nil, !proje.macGerekli || Derleyici.yenidenImzalanir(proje) {
+                    Button { depo.kaydet(proje); derleyici.imzaSor(is_, ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik) } label: { Label("Farklı imzala", systemImage: "arrow.left.arrow.right") }
+                }
+                if let h = imza.hesap, derleyici.kurulacak != nil, let m = mac.hesap, Derleyici.yenidenImzalanir(proje) {
+                    Button { depo.kaydet(proje); derleyici.yenidenImzala(proje, m, hesap: h) } label: { Label("Yeni telefonlar için yeniden imzala", systemImage: "signature") }.disabled(calisiyor)
                 }
             }
             if let k = proje.depo, let m = mac.hesap {
@@ -140,10 +153,11 @@ struct ProjeEkrani: View {
         } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Seçenekler")
     }
 
+    private var is_: Derlenecek { proje.macGerekli ? mac.hesap.map { .mac(proje, $0) } ?? .proje(proje) : .proje(proje) }
     private func derle() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         depo.kaydet(proje) // seçilen ad ve Bundle ID Mac'e zipa.json ile gider
-        derleyici.basla(proje.macGerekli ? mac.hesap.map { .mac(proje, $0) } ?? .proje(proje) : .proje(proje), ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik, hesap: proje.imzali ? imza.hesap : nil)
+derleyici.basla(is_, ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik)
     }
     private func satir(_ a: String, _ b: String) -> some View { HStack { Text(a); Spacer(); Text(b).foregroundStyle(.secondary) } }
 }

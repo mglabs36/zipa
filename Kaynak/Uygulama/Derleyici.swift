@@ -14,7 +14,7 @@ enum Derlenecek { case kod(String, Dil), proje(Proje), mac(Proje, MacHesabi) }
 /// Kodu telefonda derleyip IPA'ya çeviren akış.
 @MainActor
 final class Derleyici: ObservableObject {
-    enum Durum: Equatable { case bekliyor, calisiyor, bitti(URL), hata }
+    enum Durum: Equatable { case bekliyor, calisiyor, imzaBekliyor, bitti(URL), hata }
     @Published var durum: Durum = .bekliyor { didSet { gunlukDosyasi = durum == .hata ? gunlukYaz() : nil } }
     /// Hata olunca paylaşılabilen metin dosyası
     @Published private(set) var gunlukDosyasi: URL?
@@ -29,21 +29,31 @@ final class Derleyici: ObservableObject {
     private var gorev: Task<Void, Never>?
     /// Her derlemenin sırası. İptal edilen bir iş geç biterse ekrana dokunamaz.
     private var sira = 0
-    /// İmza en sonda atılır, o ana kadar seçim değiştirilebilir
-    private var imzaHesabi: ImzaHesabi?
-    @Published private(set) var imzaDegisebilir = false
+    /// Derleme bitti ama imzada takıldı: imza yeniden sorulur, baştan derlenmez
+    @Published private(set) var imzadaTakildi = false
 
-    func imzaDegistir(_ h: ImzaHesabi?) {
-        guard durum == .calisiyor, imzaDegisebilir else { return }
-        imzaHesabi = h
-        if case .mac(let p, _)? = suren { son = h.map { (suren!, p.ad.trimmingCharacters(in: .whitespaces), p.kimlik, $0) } }
+    /// Derleme bitince sorulan imza. hesap nil ise imzasız.
+    func imzaSec(_ hesap: ImzaHesabi?) {
+        guard let i = suren, durum != .calisiyor else { return }
+        yenidenImza = true
+        basla(i, ad: surenAd, kimlik: surenKimlik, hesap: hesap, sor: false)
     }
+    /// Hazır uygulama için imzayı yeniden sorar
+    func imzaSor(_ i: Derlenecek, ad: String, kimlik: String) {
+        guard durum != .calisiyor else { return }
+        suren = i; surenAd = ad; surenKimlik = kimlik; kurulacak = nil; ilerleme = 0.88; gunluk = Self.soru; durum = .imzaBekliyor
+    }
+    /// Sorudan vazgeçilince önceki hazır derlemeye döner
+    func imzaVazgec(_ p: Proje) { guard durum == .imzaBekliyor else { return }; UserDefaults.standard.removeObject(forKey: "macimza|" + p.id); ilerleme = 0; durum = .bekliyor; geriYukle(p) }
+    static func hazirVar(_ p: Proje) -> Bool { kayit(p.id) != nil }
+    private static let soru = "Derlendi. Şimdi imzayı seç."
+    private var surenAd = "", surenKimlik = ""
     private var suren: Derlenecek?
 
     /// Derlemeyi bırakır. Mac'teki iş geri alınır, önceki hazır derleme varsa o görünür.
     func iptal() {
         guard durum == .calisiyor else { return }
-        sira += 1; gorev?.cancel(); gorev = nil; yenidenImza = false; imzaDegisebilir = false
+        sira += 1; gorev?.cancel(); gorev = nil; yenidenImza = false
         ilerleme = 0; gunluk = ""; durum = .bekliyor
         switch suren {
         case .mac(let p, let m)?:
@@ -67,27 +77,28 @@ final class Derleyici: ObservableObject {
     func yenidenDerle() -> Bool {
         guard let s = son, durum != .calisiyor else { return false }
         yenidenImza = true
-        basla(s.is_, ad: s.ad, kimlik: s.kimlik, hesap: s.hesap); return true
+        basla(s.is_, ad: s.ad, kimlik: s.kimlik, hesap: s.hesap, sor: false); return true
     }
 
     static func kimlikGecerli(_ s: String) -> Bool {
         s.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
     }
 
-    func basla(_ is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi?) {
+    /// sor: derleme bitince imzayı sorar. Değilse verilen imzayla sonuna kadar gider.
+    func basla(_ is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi? = nil, sor: Bool = true) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
-        tamGunluk = ""; sira += 1; suren = is_; imzaHesabi = hesap
+        tamGunluk = ""; sira += 1; suren = is_; surenAd = ad; surenKimlik = kimlik; imzadaTakildi = false
         let benim = sira
         switch is_ {
         case .kod(_, let d): isBilgisi = "Uygulama: \(ad) (\(kimlik))\nTür: tek dosya, \(d.rawValue)\nDerlendiği yer: bu telefon"
         case .proje(let p): isBilgisi = "Uygulama: \(ad) (\(kimlik)), sürüm \(p.surum)\nTür: \(p.tur)\nDerlendiği yer: bu telefon"
         case .mac(let p, _): isBilgisi = "Uygulama: \(ad) (\(kimlik)), sürüm \(p.surum)\nTür: \(p.tur)\nDerlendiği yer: GitHub'daki Mac"
         }
-        isBilgisi += "\nİmza: \(hesap == nil ? "imzasız" : "Ad Hoc")"
+        isBilgisi += "\nİmza: \(sor ? "henüz seçilmedi" : hesap == nil ? "imzasız" : "Ad Hoc")"
         ilerleme = 0.06; kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
         gunluk = "Derleniyor…"
-        if case .mac(let p, let m) = is_ { macte(p, m, ad: ad, kimlik: kimlik); return }
+        if case .mac(let p, let m) = is_ { macte(p, m, ad: ad, kimlik: kimlik, hesap: hesap, sor: sor); return }
         gorev = Task {
             let t0 = Date()
             var imza: ImzaPaketi?
@@ -95,7 +106,7 @@ final class Derleyici: ObservableObject {
                 gunluk = "İmza hazırlanıyor…"; ilerleme = 0.2
                 do { imza = try await AppleBaglantisi(hesap).imzaHazirla(kimlik: kimlik, ad: ad) } catch {
                     guard benim == sira else { return }
-                    gunluk = "İmza hazırlanamadı.\n\(error.localizedDescription)"; durum = .hata; return
+                    imzadaTakildi = true; gunluk = "İmza hazırlanamadı.\n\(error.localizedDescription)"; durum = .hata; return
                 }
                 guard benim == sira else { return }
                 gunluk = "Derleniyor…"
@@ -104,7 +115,9 @@ final class Derleyici: ObservableObject {
             let s = await Task.detached(priority: .userInitiated) { [imza] in Self.yap(is_, ad: ad, kimlik: kimlik, imza: imza) }.value
             guard benim == sira else { return }
             let sure = Date().timeIntervalSince(t0).formatted(.number.precision(.fractionLength(1)))
-            if let ipa = s.ipa {
+            if sor, s.ipa != nil {
+                gunluk = Self.soru; ilerleme = 0.88; durum = .imzaBekliyor
+            } else if let ipa = s.ipa {
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: ipa.path)[.size]) as? Int) ?? 0
                 gunluk = s.gunluk + "\(ipa.lastPathComponent) hazır\n\(sure) saniye, \(boy / 1024) KB, \(imza == nil ? "imzasız" : "Ad Hoc imzalı")"
                 let yayin = Int(Date().timeIntervalSince1970)
@@ -142,6 +155,10 @@ final class Derleyici: ObservableObject {
     }
     private static func kayit(_ id: String) -> Kayit? { (try? Data(contentsOf: yer(id).appendingPathComponent("kayit.json"))).flatMap { try? JSONDecoder().decode(Kayit.self, from: $0) } }
     private func geriYukle(_ p: Proje) {
+        // Zipa kapanmadan önce derlenmiş ama imzası seçilmemiş
+        if let m = MacDeposu.ortak.hesap, p.macGerekli, UserDefaults.standard.string(forKey: "macimza|" + p.id) != nil, Self.yenidenImzalanir(p) {
+            imzaSor(.mac(p, m), ad: p.ad.trimmingCharacters(in: .whitespaces), kimlik: p.kimlik); return
+        }
         let k = Self.yer(p.id)
         guard let r = Self.kayit(p.id) else { return }
         let u = k.appendingPathComponent(r.dosya); guard FileManager.default.fileExists(atPath: u.path) else { return }
@@ -157,19 +174,17 @@ final class Derleyici: ObservableObject {
     /// Zipa kapanmış olsa bile Mac'te süren iş
     static func bekleyen(_ p: Proje) -> Int? { UserDefaults.standard.object(forKey: isAnahtari(p.id)) as? Int }
 
-    private func macte(_ p: Proje, _ m: MacHesabi, ad: String, kimlik: String) {
+    private func macte(_ p: Proje, _ m: MacHesabi, ad: String, kimlik: String, hesap: ImzaHesabi?, sor: Bool) {
         let benim = sira
         let anahtar = Self.isAnahtari(p.id), b = MacBaglantisi(m), t0 = Date()
         // Yeni telefon eklenince yalnızca imza yenilenir, Mac'e gidilmez
         let hazir = Self.macKlasoru.appendingPathComponent(p.id)
-        // Mac'ten gelen paket imzada takılırsa saklanır, sonraki Derle yalnızca imzadan sürer
+        // yarim: Mac'ten geldi, imzası henüz atılmadı
         let yarim = "macimza|" + p.id, secim = ad + "|" + kimlik, hazirAnahtari = "machazir|" + p.id
-        let yalnizImza = yenidenImza || UserDefaults.standard.string(forKey: yarim) == secim
-            // Yalnızca imza türü değiştiyse Mac'in çıkardığı paket aynen kullanılır
-            || (UserDefaults.standard.string(forKey: hazirAnahtari) == secim && Self.kayit(p.id).map { $0.imzali != (imzaHesabi != nil) } == true)
-        yenidenImza = false; imzaDegisebilir = true
+        let yalnizImza = yenidenImza; yenidenImza = false
         gunluk = "Proje hazırlanıyor…"
         gorev = Task {
+            var imzada = false
             do {
                 if !(yalnizImza && FileManager.default.fileExists(atPath: hazir.path)) {
                     var no = Self.bekleyen(p)
@@ -203,8 +218,9 @@ final class Derleyici: ObservableObject {
                     UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari)
                 }
                 try Task.checkCancellation()
-                imzaDegisebilir = false; ilerleme = 0.88
-                let hesap = imzaHesabi
+                ilerleme = 0.88
+                if sor { gunluk = Self.soru; durum = .imzaBekliyor; return }
+                imzada = true
                 let yayin = Int(Date().timeIntervalSince1970)
                 let (cikan, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap, yayin: yayin, yeniSurum: p.surum, adres: p.guncelleme ? "https://raw.githubusercontent.com/\(m.depo)/main/yayin/\(kimlik)/bilgi.json" : nil)
                 guard benim == sira else { return }
@@ -215,7 +231,7 @@ final class Derleyici: ObservableObject {
                 if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum, yayin: yayin, simge: p.simge) }
                 ilerleme = 1
                 durum = .bitti(ipa)
-            } catch { guard benim == sira else { return }; imzaDegisebilir = false; tamGunluk = (error as? DerlemeHatasi)?.gunluk ?? ""; gunluk = error.localizedDescription; durum = .hata }
+            } catch { guard benim == sira else { return }; imzadaTakildi = imzada; tamGunluk = (error as? DerlemeHatasi)?.gunluk ?? ""; gunluk = error.localizedDescription; durum = .hata }
         }
     }
     /// Mac'ten gelen paket duruyorsa, yeni eklenen telefonlar için yalnızca imza yenilenebilir
@@ -225,7 +241,7 @@ final class Derleyici: ObservableObject {
     func yenidenImzala(_ p: Proje, _ m: MacHesabi, hesap: ImzaHesabi) {
         guard durum != .calisiyor else { return }
         yenidenImza = true
-        basla(.mac(p, m), ad: p.ad.trimmingCharacters(in: .whitespaces), kimlik: p.kimlik, hesap: hesap)
+        basla(.mac(p, m), ad: p.ad.trimmingCharacters(in: .whitespaces), kimlik: p.kimlik, hesap: hesap, sor: false)
     }
     nonisolated private static var macKlasoru: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mac", isDirectory: true) }
     nonisolated private static func ziple(_ k: URL) throws -> Data {

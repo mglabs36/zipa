@@ -109,6 +109,7 @@ private struct ProjeSatiri: View {
         case .calisiyor: return derleyici.gunluk.split(separator: "\n").first.map(String.init) ?? "Derleniyor"
         case .bitti: return "Hazır, sürüm \(proje.surum)"
         case .hata: return "Derlenemedi"
+        case .imzaBekliyor: return "Derlendi, imza seçilmedi"
         case .bekliyor: return "Sürüm \(proje.surum)"
         }
     }
@@ -164,7 +165,6 @@ struct DenemeEkrani: View {
     @StateObject private var derleyici = Derleyici()
     @State private var dil = Dil.swift
     @State private var kodlar = Dictionary(uniqueKeysWithValues: Dil.allCases.map { ($0, $0.ornek) })
-    @AppStorage("imzali") private var imzali = false
     @AppStorage("ad") private var ad = "İlk Uygulamam"
     @AppStorage("kimlik") private var kimlik = "com.mglabs.zipa.deneme"
 
@@ -178,8 +178,6 @@ struct DenemeEkrani: View {
                 AyarAlani("Uygulama adı", $ad)
                 Divider()
                 AyarAlani("Bundle ID", $kimlik, kod: true)
-                Divider()
-                ImzaSecimi(imzali: $imzali, imza: imza)
             }
             .padding(14)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -187,8 +185,8 @@ struct DenemeEkrani: View {
             Picker("Dil", selection: $dil) { ForEach(Dil.allCases) { Text($0.rawValue).tag($0) } }
                 .pickerStyle(.segmented).padding(.horizontal)
             KodAlani(metin: Binding(get: { kodlar[dil] ?? "" }, set: { kodlar[dil] = $0 })).ignoresSafeArea(.container, edges: .horizontal)
-            SonucAlani(derleyici: derleyici, hesap: imza.hesap, ad: ad, hazir: hazir) {
-                derleyici.basla(.kod(kodlar[dil] ?? "", dil), ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik, hesap: imzali ? imza.hesap : nil)
+            SonucAlani(derleyici: derleyici, imza: imza, ad: ad, hazir: hazir) {
+                derleyici.basla(.kod(kodlar[dil] ?? "", dil), ad: ad.trimmingCharacters(in: .whitespaces), kimlik: kimlik)
             }
         }
         .navigationTitle("Deneme kodu")
@@ -213,32 +211,29 @@ struct AyarAlani: View {
     }
 }
 
-/// İmzasız ya da Ad Hoc. Ad Hoc ilk kez seçilince Apple anahtarı istenir.
-struct ImzaSecimi: View {
-    @Binding var imzali: Bool
+/// Derleme bitince sorulan soru. Apple anahtarı yoksa Ad Hoc seçilince önce o istenir.
+struct ImzaSorusu: View {
     @ObservedObject var imza: ImzaDeposu
+    let sec: (ImzaHesabi?) -> Void
     @State private var acik = false
     var body: some View {
-        HStack(spacing: 12) {
-            Text("İmza").foregroundStyle(.secondary)
-            Spacer()
-            if imza.hesap != nil { Button { acik = true } label: { Image(systemName: "key.fill") }.buttonStyle(.borderless).accessibilityLabel("Apple anahtarı") }
-            Picker("İmza", selection: $imzali) {
-                Text("İmzasız").tag(false)
-                Text("Ad Hoc").tag(true)
-            }
-            .pickerStyle(.segmented).fixedSize()
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Nasıl imzalansın?").font(.headline)
+            Button { if let h = imza.hesap { sec(h) } else { acik = true } } label: { satir("Ad Hoc", "Telefonuna kur, arkadaşlarına yayınla") }.buttonStyle(.borderedProminent)
+            Button { sec(nil) } label: { satir("İmzasız", "SideStore ile kurmak için IPA dosyası") }.buttonStyle(.bordered)
         }
-        .font(.subheadline)
-        .onChange(of: imzali) { yeni in if yeni && imza.hesap == nil { acik = true } }
-        .sheet(isPresented: $acik, onDismiss: { if imza.hesap == nil { imzali = false } }) { ImzaEkrani(depo: imza) }
+        .sheet(isPresented: $acik, onDismiss: { if let h = imza.hesap { sec(h) } }) { ImzaEkrani(depo: imza) }
+    }
+    private func satir(_ a: String, _ b: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) { Text(a).fontWeight(.semibold); Text(b).font(.footnote).opacity(0.85) }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
     }
 }
 
 /// Alttaki günlük, Derle, Paylaş ve kurma düğmeleri
 struct SonucAlani: View {
     @ObservedObject var derleyici: Derleyici
-    let hesap: ImzaHesabi?, ad: String, hazir: Bool, derle: () -> Void
+    @ObservedObject var imza: ImzaDeposu
+    let ad: String, hazir: Bool, derle: () -> Void
     @StateObject private var kurulum = Kurulum()
     @State private var kurAcik = false
     @State private var arkadasAcik = false
@@ -255,6 +250,7 @@ struct SonucAlani: View {
                 }
                 .frame(maxHeight: derleyici.durum == .hata ? 180 : derleyici.gunluk.filter { $0 == "\n" }.count > 1 ? 90 : 40)
             }
+            if (derleyici.durum == .imzaBekliyor || derleyici.imzadaTakildi) && derleyici.durum != .calisiyor { ImzaSorusu(imza: imza) { derleyici.imzaSec($0) } }
             HStack(spacing: 12) {
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -282,7 +278,7 @@ struct SonucAlani: View {
         .padding()
         .background(.bar)
         .sheet(isPresented: $kurAcik) { TelefonaKurEkrani(kurulum: kurulum, ad: derleyici.kurulacak?.ad ?? ad) }
-        .sheet(isPresented: $arkadasAcik) { if let h = hesap { ArkadasEkrani(kurulum: kurulum, derleyici: derleyici, hesap: h) } }
+        .sheet(isPresented: $arkadasAcik) { if let h = imza.hesap { ArkadasEkrani(kurulum: kurulum, derleyici: derleyici, hesap: h) } }
         .onDisappear { if !kurAcik && !arkadasAcik { kurulum.durdur() } }
     }
 }
