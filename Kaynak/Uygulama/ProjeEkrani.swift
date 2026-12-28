@@ -103,7 +103,7 @@ struct ProjeEkrani: View {
     @ViewBuilder private var eylemler: some View {
         if imzaSorulsun {
             VStack(spacing: 10) {
-                ImzaSorusu(imza: imza) { depo.kaydet(proje); derleyici.imzaSec($0) }
+                ImzaSorusu(imza: imza) { depo.kaydet(proje); derleyici.imzaSec($0, is_) }
                 if derleyici.durum == .imzaBekliyor, Derleyici.hazirVar(proje) { Button("Vazgeç") { derleyici.imzaVazgec(proje) }.font(.subheadline) }
                 if let g = derleyici.gunlukDosyasi { ShareLink(item: g) { Label("Günlüğü paylaş", systemImage: "square.and.arrow.up") }.font(.subheadline) }
             }

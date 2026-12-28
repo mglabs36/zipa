@@ -33,8 +33,8 @@ final class Derleyici: ObservableObject {
     @Published private(set) var imzadaTakildi = false
 
     /// Derleme bitince sorulan imza. hesap nil ise imzasız.
-    func imzaSec(_ hesap: ImzaHesabi?) {
-        guard let i = suren, durum != .calisiyor else { return }
+    func imzaSec(_ hesap: ImzaHesabi?, _ guncel: Derlenecek? = nil) {
+        guard let i = guncel ?? suren, durum != .calisiyor else { return }
         yenidenImza = true
         basla(i, ad: surenAd, kimlik: surenKimlik, hesap: hesap, sor: false)
     }
