@@ -6,7 +6,7 @@ struct GelenTelefon: Identifiable, Equatable {
     let udid: String, model: String, surum: String, ad: String
     var id: String { udid }
 }
-struct KurulacakUygulama: Equatable { let ipa: URL; let ad: String; let kimlik: String }
+struct KurulacakUygulama: Equatable { let ipa: URL; let ad: String; let kimlik: String; var surum = "1.0" }
 
 /// Yerel sunucunun HTTPS kimliği. Kök sertifika bu telefonda üretilir, anahtarı Keychain'den çıkmaz.
 enum SunucuKimligi {

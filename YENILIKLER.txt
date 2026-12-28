@@ -1,1 +1,1 @@
-Derlenen uygulamalarda Objective-C sınıflarının değişkenleri yanlış yere yazılıyordu (Zar'da dev sayı ve kapanma), düzeltildi. Projeni yeniden derle.
+Apple modülü kullanan projeler (SwiftUI, widget, Storyboard, Core Data) artık GitHub'daki Mac'te derleniyor. Projen kilitli gider, imza telefonunda atılır. Projeyi açıp bir kez ayarla.

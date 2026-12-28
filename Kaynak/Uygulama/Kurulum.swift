@@ -35,11 +35,18 @@ final class Kurulum: ObservableObject {
         olaylar = []; hata = ""
         guard let u = sunucu.uygulama, await baslat(ag: false) else { return }
         olaylar.append("Sunucu çalışıyor")
-        let bilgi = YerelSunucu.disBilgi(u.kimlik, http: http)
+        var bilgi = YerelSunucu.disBilgi(u.kimlik, http: http)
+        if let m = MacDeposu.ortak.hesap {
+            do { bilgi = try await MacBaglantisi(m).kurulumBilgisi(kimlik: u.kimlik, ad: u.ad, surum: u.surum, http: http) } catch { hata = error.localizedDescription; return }
+        }
         var i = URLRequest(url: bilgi); i.cachePolicy = .reloadIgnoringLocalCacheData; i.timeoutInterval = 15
         do {
-            let (_, y) = try await URLSession.shared.data(for: i)
-            guard (y as? HTTPURLResponse)?.statusCode == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Paylaş ile IPA dosyasını alıp SideStore ile kurabilirsin."; return }
+            var kod = 0
+            for n in 0..<5 where kod != 200 { // yeni yazılan dosya birkaç saniye geç görünebilir
+                if n > 0 { try await Task.sleep(nanoseconds: 2_000_000_000) }
+                kod = (try await URLSession.shared.data(for: i).1 as? HTTPURLResponse)?.statusCode ?? 0
+            }
+            guard kod == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Ana ekrandan Mac'te derlemeyi ayarlarsan bu dosya kendiliğinden hazırlanır."; return }
         } catch { hata = "Kurulum bilgisi alınamadı: \(error.localizedDescription)"; return }
         olaylar.append("Kurulum bilgisi hazır (\(http ? "HTTP" : "HTTPS"))")
         ac(URL(string: YerelSunucu.itms(bilgi.absoluteString)))

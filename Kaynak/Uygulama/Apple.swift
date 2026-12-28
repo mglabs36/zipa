@@ -149,13 +149,15 @@ struct AppleBaglantisi {
     }
 
     /// Bu uygulama için profil. Bir kez alınır, sonraki derlemelerde internet gerekmez.
-    func imzaHazirla(kimlik: String, ad: String) async throws -> ImzaPaketi {
+    func imzaHazirla(kimlik: String, ad: String, gruplar: [String] = []) async throws -> ImzaPaketi {
         let fm = FileManager.default, k = Self.klasor
         try fm.createDirectory(at: k, withIntermediateDirectories: true)
         let profil = k.appendingPathComponent(kimlik + ".mobileprovision"), kayitYolu = k.appendingPathComponent(kimlik + ".json")
         if let d = try? Data(contentsOf: kayitYolu), let r = try? JSONDecoder().decode(Kayit.self, from: d), r.bitis > Date().addingTimeInterval(86400) {
             let c = k.appendingPathComponent(r.sertifikaNo + ".cer")
-            if fm.fileExists(atPath: c.path), fm.fileExists(atPath: profil.path) { return ImzaPaketi(takim: r.takim, profil: profil, sertifika: c, anahtar: h.imza) }
+            let eski = (try? Data(contentsOf: profil)) ?? Data()
+            // Grup Apple sitesinde sonradan bağlanmış olabilir; profilde yoksa yenisi istenir
+            if fm.fileExists(atPath: c.path), !eski.isEmpty, gruplar.allSatisfy({ eski.range(of: Data("<string>\($0)</string>".utf8)) != nil }) { return ImzaPaketi(takim: r.takim, profil: profil, sertifika: c, anahtar: h.imza) }
         }
         let s = try await sertifika(), t = try await telefonlar()
         var b = try await istek("GET", "bundleIds", sorgu: ["limit": "200", "filter[identifier]": kimlik]).first { $0.ozellik["identifier"] as? String == kimlik }
@@ -165,6 +167,9 @@ struct AppleBaglantisi {
             b = try await istek("POST", "bundleIds", veri: ["type": "bundleIds", "attributes": ["identifier": kimlik, "name": "Zipa " + duz, "platform": "IOS"]]).first
         }
         guard let b, let takim = b.ozellik["seedId"] as? String else { throw Hata.mesaj("Takım kimliği alınamadı.") }
+        if !gruplar.isEmpty, try await istek("GET", "bundleIds/\(b.id)/bundleIdCapabilities").allSatisfy({ $0.ozellik["capabilityType"] as? String != "APP_GROUPS" }) {
+            _ = try await istek("POST", "bundleIdCapabilities", veri: ["type": "bundleIdCapabilities", "attributes": ["capabilityType": "APP_GROUPS", "settings": [Any]()] as [String: Any], "relationships": ["bundleId": ["data": ["type": "bundleIds", "id": b.id]]]])
+        }
         let pn = "Zipa \(kimlik)"
         for p in try await istek("GET", "profiles", sorgu: ["limit": "200"]) where p.ozellik["name"] as? String == pn { _ = try? await istek("DELETE", "profiles/" + p.id) }
         func bag(_ tur: String, _ id: String) -> [String: String] { ["type": tur, "id": id] }

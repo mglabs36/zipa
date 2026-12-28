@@ -29,6 +29,35 @@ extern "C" char *zipa_paketle(const char *program, const char *infoPlist, const 
     g.push_back({k + "Uygulama", p, true});
     return zipYaz(ipa, g) ? nullptr : hata("IPA dosyası yazılamadı.");
 }
+/// Mac'ten gelen hazır uygulama klasörünü imzalayıp IPA yapar. tarif: içten dışa imzalanacak parçaların JSON listesi.
+extern "C" char *zipa_hazir_paketle(const char *uygulama, const char *tarif, const ZipaImza *imza, const char *ipa) {
+    auto hata = [](const std::string &s) { return strdup(s.c_str()); };
+    const fs::path kok = uygulama; Dosyalar d; std::error_code e;
+    for (auto it = fs::recursive_directory_iterator(kok, e); !e && it != fs::recursive_directory_iterator(); it.increment(e)) if (it->is_regular_file()) {
+        const std::string yer = it->path().lexically_relative(kok).generic_string(); if (!dosyaOku(it->path().string(), d[yer])) return hata("Dosya okunamadı: " + yer);
+    }
+    if (e || !d.count("Info.plist")) return hata("Mac'ten gelen uygulama eksik.");
+    if (imza) {
+        ImzaBilgisi b{"", imza->takim, {}, {{}, {}}, anahtarOku(imza->anahtar), time(nullptr)};
+        if (!dosyaOku(imza->sertifika, b.sertifika) || !dosyaOku(imza->araSertifika, b.zincir[0]) || !dosyaOku(imza->kokSertifika, b.zincir[1])) return hata("İmza dosyaları okunamadı.");
+        for (auto &p : Yaml::jsonOku(tarif).l) {
+            const std::string yer = p["yer"].s, on = yer.empty() ? "" : yer + "/", prog = p["program"].s; b.kimlik = p["kimlik"].s; b.ana = p["ana"].s == "true"; b.ek = p["yetkiler"]; Dosyalar ic; std::string kaynaklar;
+            const std::string py = prog.empty() ? yer : on + prog; auto pr = d.find(py); if (pr == d.end()) return hata("Program bulunamadı: " + py);
+            if (!prog.empty()) {
+                for (auto it = d.lower_bound(on); it != d.end() && it->first.compare(0, on.size(), on) == 0;) it->first.compare(on.size(), 15, "_CodeSignature/") == 0 ? it = d.erase(it) : ++it;
+                if (b.ana && !dosyaOku(p["profil"].s, d[on + "embedded.mobileprovision"] = {})) return hata("Profil okunamadı: " + b.kimlik);
+                for (auto it = d.lower_bound(on); it != d.end() && it->first.compare(0, on.size(), on) == 0; ++it) if (it->first != py) ic[it->first.substr(on.size())] = it->second;
+            }
+            const std::string h = imzala(pr->second, ic, b, kaynaklar); if (!h.empty()) return hata((yer.empty() ? "" : yer + ": ") + h);
+            if (!prog.empty()) d[on + "_CodeSignature/CodeResources"] = veri(kaynaklar);
+        }
+    }
+    const std::string on = "Payload/" + kok.filename().string() + "/"; std::vector<Girdi> g;
+    for (auto &[ad, v] : d) { const uint32_t m = v.size() < 4 ? 0 : v[0] | v[1] << 8 | v[2] << 16 | uint32_t(v[3]) << 24; g.push_back({on + ad, std::move(v), m == 0xfeedfacf || m == 0xbebafeca}); }
+    return zipYaz(ipa, g) ? nullptr : hata("IPA dosyası yazılamadı.");
+}
+/// Zip'i klasöre açar. Sorun yoksa NULL döner.
+extern "C" char *zipa_ac(const char *zip, const char *klasor) { const std::string h = zipAc(zip, klasor); return h.empty() ? nullptr : strdup(h.c_str()); }
 extern "C" char *zipa_proje_ac(const char *zip, const char *klasor) {
     std::string h = zipAc(zip, klasor); Deger d; if (h.empty()) d = ProjeCevirici::cevir(klasor); else d.koy("hata", h); return strdup(json(d).c_str());
 }

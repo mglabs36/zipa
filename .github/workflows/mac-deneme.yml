@@ -1,0 +1,23 @@
+name: Mac'te derleme denemesi
+on:
+  push:
+    branches: [main, dene]
+    paths: ['mac/**', 'deneme/saat/**', 'deneme/hazir.cpp', 'deneme/kilit.swift', 'Kaynak/Motor/Imza*', 'Kaynak/Uygulama/MacKilidi.swift', '.github/workflows/mac-deneme.yml']
+concurrency: { group: "mac-deneme", cancel-in-progress: true }
+jobs:
+  mac-deneme:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dene
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+        run: |
+          bash deneme/mac-dene.sh > d.log 2>&1 && KOD=0 || KOD=$?
+          tail -60 d.log; [ $KOD = 0 ] && T=notice || T=error
+          { [ $KOD = 0 ] || grep -E 'error|HATA' d.log | head -30; tail -45 d.log; } | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-20000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          exit $KOD

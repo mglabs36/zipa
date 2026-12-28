@@ -28,6 +28,11 @@ struct Proje: Identifiable {
     var simge: URL? { (bilgi["simgeDosyasi"] as? String).map { kok.appendingPathComponent($0) } }
     var notlar: [ProjeNotu] { (bilgi["notlar"] as? [[String: String]] ?? []).map { ProjeNotu(tur: $0["tur"] ?? "", metin: $0["metin"] ?? "") } }
 
+    /// Hiçbir yolda derlenemeyecek projeler (Flutter, Capacitor)
+    var engelli: Bool { kaynaklar.isEmpty || notlar.contains { $0.tur == "engel" } }
+    /// Apple modülü, widget, storyboard gibi telefondaki derleyicinin yapamadığı bir şey varsa Xcode gerekir
+    var macGerekli: Bool { !eksikModuller.isEmpty || notlar.contains { $0.tur == "olmaz" || $0.metin.hasPrefix("Eklenti") } }
+
     /// Projenin kullandığı ama Zipa'nın içinde bulunmayan modüller. Apple SDK'sı eklenene kadar SwiftUI, UIKit gibi hepsi buraya düşer.
     var eksikModuller: [String] {
         let k = Bundle.main.url(forResource: "MiniSDK", withExtension: nil)?.appendingPathComponent("swift/iphoneos")

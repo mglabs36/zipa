@@ -1,5 +1,6 @@
 // iOS kod imzası: CodeResources, CodeDirectory ve CMS. Apple'ın codesign aracının çıktısıyla aynı düzeni üretir.
 #pragma once
+#include "Deger.hpp"
 #include <algorithm>
 #include <ctime>
 #include <map>
@@ -96,12 +97,27 @@ inline Veri gereksinim(const std::string &kimlik, const std::string &ad) {
     b4(i, 14); b4(i, 1); yazi(i, {0x2a,0x86,0x48,0x86,0xf7,0x63,0x64,6,2,1}); b4(i, 0);
     Veri d; b4(d, 1); b4(d, 3); b4(d, 20); ekle(d, kutu(0xfade0c00, i)); return kutu(0xfade0c01, d);
 }
-inline std::string yetkiXml(const std::string &kimlik, const std::string &takim) {
-    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>application-identifier</key><string>" + takim + "." + kimlik + "</string>\n<key>com.apple.developer.team-identifier</key><string>" + takim + "</string>\n<key>get-task-allow</key><false/>\n</dict></plist>\n";
+/// Yetki listesi (entitlements). Apple anahtarların sıralı olmasını bekler.
+inline Deger yetkiler(const std::string &kimlik, const std::string &takim, const Deger &ek) {
+    std::map<std::string, Deger> m; for (auto &x : ek.h) m[x.first] = x.second;
+    m["application-identifier"] = takim + "." + kimlik; m["com.apple.developer.team-identifier"] = takim; m["get-task-allow"] = Deger::mantik(false);
+    Deger d = Deger::harita(); for (auto &x : m) d.h.push_back(x); return d;
 }
-inline Veri yetkiDer(const std::string &kimlik, const std::string &takim) {
-    auto y = [](const std::string &s) { return der(12, veri(s)); };
-    return dizi({tamsayi({1}), dizi({dizi({y("application-identifier"), y(takim + "." + kimlik)}), dizi({y("com.apple.developer.team-identifier"), y(takim)}), dizi({y("get-task-allow"), {1, 1, 0}})}, 0xb0)}, 0x70);
+inline std::string yetkiXml(const Deger &d) {
+    switch (d.tur) {
+    case Deger::Mantik: return "<" + d.s + "/>"; case Deger::Sayi: return "<integer>" + d.s + "</integer>";
+    case Deger::Liste: { std::string s = "<array>"; for (auto &x : d.l) s += yetkiXml(x); return s + "</array>"; }
+    case Deger::Harita: { std::string s = "<dict>\n"; for (auto &x : d.h) s += "<key>" + kacis(x.first) + "</key>" + yetkiXml(x.second) + "\n"; return s + "</dict>"; }
+    default: return "<string>" + kacis(d.s) + "</string>"; }
+}
+inline Veri yetkiDer(const Deger &d) {
+    Veri v;
+    switch (d.tur) {
+    case Deger::Mantik: return {1, 1, uint8_t(d.s == "true" ? 0xff : 0)};
+    case Deger::Sayi: { Veri b; for (unsigned long long n = strtoull(d.s.c_str(), nullptr, 10); n || b.empty(); n >>= 8) b.insert(b.begin(), uint8_t(n)); if (b[0] & 0x80) b.insert(b.begin(), 0); return der(2, b); }
+    case Deger::Liste: for (auto &x : d.l) ekle(v, yetkiDer(x)); return der(0x30, v);
+    case Deger::Harita: { std::map<std::string, Deger> m(d.h.begin(), d.h.end()); for (auto &x : m) ekle(v, dizi({der(12, veri(x.first)), yetkiDer(x.second)})); return der(0xb0, v); }
+    default: return der(12, veri(d.s)); }
 }
 
 inline Veri cms(const Veri &klasor, const Veri &sertifika, const std::vector<Veri> &zincir, const Rsa &a, time_t zaman) {
@@ -119,7 +135,8 @@ inline Veri cms(const Veri &klasor, const Veri &sertifika, const std::vector<Ver
     return dizi({oid({0x2a,0x86,0x48,0x86,0xf7,0x0d,1,7,2}), der(0xa0, dizi({tamsayi({1}), dizi({sha}, 0x31), dizi({duz}), der(0xa0, tum), dizi({imzalayan}, 0x31)}))});
 }
 
-struct ImzaBilgisi { std::string kimlik, takim; Veri sertifika; std::vector<Veri> zincir; Rsa anahtar; time_t zaman; };
+/// ana: uygulamanın ya da eklentinin programı (yetki alır); kütüphanelerde false. ek: temel üç yetkiye eklenecekler.
+struct ImzaBilgisi { std::string kimlik, takim; Veri sertifika; std::vector<Veri> zincir; Rsa anahtar; time_t zaman; bool ana = true; Deger ek; };
 
 /// Programı yerinde imzalar. dosyalar: program dışındaki her şey (Info.plist ve embedded.mobileprovision dahil). Hata yoksa boş metin döner.
 inline std::string imzala(Veri &p, const Dosyalar &dosyalar, const ImzaBilgisi &b, std::string &kaynaklar) {
@@ -137,17 +154,20 @@ inline std::string imzala(Veri &p, const Dosyalar &dosyalar, const ImzaBilgisi &
     }
     if (!cs || !le) return "Programda imza için ayrılmış yer yok.";
     const uint32_t sinir = o4(cs + 8); if (sinir > p.size() || sinir < o8(le + 40)) return "İmza yeri geçersiz.";
-    kaynaklar = kaynakListesi(dosyalar); const uint32_t kS = 16384, sayfa = (sinir + kS - 1) / kS;
+    kaynaklar = dosyalar.empty() ? "" : kaynakListesi(dosyalar); const uint32_t kS = 16384, sayfa = (sinir + kS - 1) / kS;
     const uint32_t yer = (4096 + 32 * sayfa + 16000 + 15) & ~15u; p.resize(sinir); // başlık değiştikten sonra sayfalar özetlenir
     const uint64_t boy = sinir - o8(le + 40) + yer; y4(cs + 12, yer); y8(le + 48, boy); y8(le + 32, (boy + 0x3fff) & ~uint64_t(0x3fff));
-    const Veri ger = gereksinim(b.kimlik, s.ad), xml = kutu(0xfade7171, veri(yetkiXml(b.kimlik, b.takim))), yd = kutu(0xfade7172, yetkiDer(b.kimlik, b.takim));
-    auto ip = dosyalar.find("Info.plist"); if (ip == dosyalar.end()) return "Info.plist yok.";
-    const Veri bos(32); std::vector<Veri> ozel = {sha256(yd), bos, sha256(xml), bos, sha256(veri(kaynaklar)), sha256(ger), sha256(ip->second)};
+    const Deger yt = b.ana ? yetkiler(b.kimlik, b.takim, b.ek) : Deger();
+    const Veri ger = gereksinim(b.kimlik, s.ad), xml = kutu(0xfade7171, veri(kPlist + yetkiXml(yt) + "</plist>\n")), yd = kutu(0xfade7172, dizi({tamsayi({1}), yetkiDer(yt)}, 0x70));
+    // dosyalar boşsa imzalanan şey tek başına bir kütüphanedir: Info.plist ve kaynak listesi yoktur
+    auto ip = dosyalar.find("Info.plist"); if (ip == dosyalar.end() && !dosyalar.empty()) return "Info.plist yok.";
+    const Veri bos(32); std::vector<Veri> ozel; if (b.ana) ozel = {sha256(yd), bos, sha256(xml), bos};
+    if (dosyalar.empty()) { ozel.push_back(sha256(ger)); ozel.push_back(bos); } else { ozel.push_back(sha256(veri(kaynaklar))); ozel.push_back(sha256(ger)); ozel.push_back(sha256(ip->second)); }
     const uint32_t kb = 88, tb = kb + b.kimlik.size() + 1, hb = tb + b.takim.size() + 1 + 32 * ozel.size();
-    Veri k; b4(k, 0x20400); b4(k, 0); b4(k, hb); b4(k, kb); b4(k, ozel.size()); b4(k, sayfa); b4(k, sinir); ekle(k, {32, 2, 0, 14}); b4(k, 0); b4(k, 0); b4(k, tb); b4(k, 0); b8(k, 0); b8(k, 0); b8(k, metin); b8(k, 1);
+    Veri k; b4(k, 0x20400); b4(k, 0); b4(k, hb); b4(k, kb); b4(k, ozel.size()); b4(k, sayfa); b4(k, sinir); ekle(k, {32, 2, 0, 14}); b4(k, 0); b4(k, 0); b4(k, tb); b4(k, 0); b8(k, 0); b8(k, 0); b8(k, metin); b8(k, b.ana ? 1 : 0);
     ekle(k, veri(b.kimlik)); k.push_back(0); ekle(k, veri(b.takim)); k.push_back(0); for (auto &h : ozel) ekle(k, h);
     for (uint32_t i = 0; i < sayfa; i++) ekle(k, sha256(&p[size_t(i) * kS], std::min<size_t>(kS, sinir - size_t(i) * kS)));
-    const Veri cd = kutu(0xfade0c02, k); const std::vector<std::pair<uint32_t, Veri>> parca = {{0, cd}, {2, ger}, {5, xml}, {7, yd}, {0x10000, kutu(0xfade0b01, cms(cd, b.sertifika, b.zincir, b.anahtar, b.zaman))}};
+    const Veri cd = kutu(0xfade0c02, k); std::vector<std::pair<uint32_t, Veri>> parca = {{0, cd}, {2, ger}}; if (b.ana) { parca.push_back({5, xml}); parca.push_back({7, yd}); } parca.push_back({0x10000, kutu(0xfade0b01, cms(cd, b.sertifika, b.zincir, b.anahtar, b.zaman))});
     Veri dizin, govde; uint32_t bas = 12 + 8 * parca.size(); b4(dizin, parca.size()); for (auto &[t, v] : parca) { b4(dizin, t); b4(dizin, bas + govde.size()); ekle(govde, v); } ekle(dizin, govde);
     const Veri tum = kutu(0xfade0cc0, dizin); if (tum.size() > yer) return "İmza ayrılan yere sığmadı."; ekle(p, tum); p.resize(size_t(sinir) + yer); return "";
 }

@@ -18,6 +18,10 @@ typedef struct {
 char *zipa_proje_ac(const char *zip, const char *klasor);
 /// Program ve Info.plist'ten IPA yapar. dosyalar: satır satır "uygulamadaki yer<TAB>dosya yolu" (NULL olabilir). imza NULL ise IPA imzasız olur. Hata varsa metni döner (zipa_birak ile bırakılır), yoksa NULL.
 char *zipa_paketle(const char *program, const char *infoPlist, const char *dosyalar, const ZipaImza *imza, const char *ipa);
+/// Mac'te derlenmiş .app klasörünü IPA yapar. tarif: [{"yer","program","kimlik","ana","profil","yetkiler"}], içteki parça önce. imza NULL ise imzaya dokunmaz.
+char *zipa_hazir_paketle(const char *uygulama, const char *tarif, const ZipaImza *imza, const char *ipa);
+/// Zip'i klasöre açar. Hata varsa metni döner, yoksa NULL.
+char *zipa_ac(const char *zip, const char *klasor);
 /// App Store Connect anahtarından (32 bayt özel, 65 bayt açık) imza anahtarını türetir: 512 bayt n + d.
 void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc);
 /// Sertifika isteği (CSR, DER). sonuc en az 2048 bayt olmalı; uzunluk döner.
