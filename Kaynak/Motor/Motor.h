@@ -6,14 +6,18 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/// Tek bir Objective-C dosyasını derleyip çalıştırılabilir iPhone programına dönüştürür. Derleyici çıktısı *gunluk içine yazılır.
-bool zipa_derle(const char *kaynak, const char *klasor, const char *program, const char *sdk, char **gunluk);
+/// Derlenecek uygulama. Listeler satır satır tam yoldur; kopru boş ya da NULL olabilir.
+typedef struct { const char *kaynaklar, *basliklar, *modul, *kopru, *enDusuk, *swiftSurumu; } ZipaIs;
+/// Dosyaları derleyip tek bir iPhone programına dönüştürür. Derleyici çıktısı *gunluk içine yazılır.
+bool zipa_derle(const ZipaIs *is, const char *klasor, const char *program, const char *sdk, char **gunluk);
 typedef struct {
     const char *kimlik, *takim, *profil, *sertifika, *araSertifika, *kokSertifika; // profil ve sertifikalar dosya yolu
     const uint8_t *anahtar;                                                       // 512 bayt: n + d
 } ZipaImza;
-/// Program ve Info.plist'ten IPA yapar. imza NULL ise IPA imzasız olur. Hata varsa metni döner (zipa_birak ile bırakılır), yoksa NULL.
-char *zipa_paketle(const char *program, const char *infoPlist, const ZipaImza *imza, const char *ipa);
+/// Zip'i klasöre açar, içindeki projeyi tanır ve Zipa tarifini JSON olarak döner. Sorun varsa JSON'da "hata" alanı bulunur.
+char *zipa_proje_ac(const char *zip, const char *klasor);
+/// Program ve Info.plist'ten IPA yapar. dosyalar: satır satır "uygulamadaki yer<TAB>dosya yolu" (NULL olabilir). imza NULL ise IPA imzasız olur. Hata varsa metni döner (zipa_birak ile bırakılır), yoksa NULL.
+char *zipa_paketle(const char *program, const char *infoPlist, const char *dosyalar, const ZipaImza *imza, const char *ipa);
 /// App Store Connect anahtarından (32 bayt özel, 65 bayt açık) imza anahtarını türetir: 512 bayt n + d.
 void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc);
 /// Sertifika isteği (CSR, DER). sonuc en az 2048 bayt olmalı; uzunluk döner.

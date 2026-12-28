@@ -1,1 +1,1 @@
-Swift geldi: kodu Swift ile yaz, telefonda derle. İlk sürümde tek dosya ve basit ekranlar; SwiftUI sırada.
+Artık projenin zip dosyasını ekleyebilirsin: Zipa açar, project.yml ya da Xcode projesini kendi düzenine çevirir. Birden fazla dosyalı projeler derleniyor. SwiftUI gibi Apple modülleri için SDK hâlâ gerekli.

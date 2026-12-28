@@ -48,7 +48,7 @@ static bool swiftDerle(const std::vector<std::string> &ayar, const std::string &
     return saglam && kod == 0;
 }
 
-extern "C" bool zipa_derle(const char *kaynak, const char *klasor, const char *program, const char *sdk, char **gunluk) {
+extern "C" bool zipa_derle(const ZipaIs *is, const char *klasor, const char *program, const char *sdk, char **gunluk) {
     static std::mutex kilit; std::lock_guard<std::mutex> g(kilit);
     static bool bozuk = false;
     static std::once_flag bir;
@@ -62,14 +62,17 @@ extern "C" bool zipa_derle(const char *kaynak, const char *klasor, const char *p
         llvm::raw_string_ostream os(yazi);
         if (bozuk) os << "Motor önceki denemede çöktü. Zipa'yı kapatıp yeniden aç.\n";
         else {
-            const std::string k = kaynak, d = klasor; const bool swift = k.size() > 6 && k.compare(k.size() - 6, 6, ".swift") == 0;
-            std::vector<std::string> nesneler = {d + "/kod.o"};
+            const std::string d = klasor, sd = sdk; zipa::Is z{zipa::satirlar(is->kaynaklar), zipa::satirlar(is->basliklar), is->modul, is->kopru ? is->kopru : "", is->enDusuk, is->swiftSurumu, false};
+            std::vector<std::string> nesneler, sw, digerleri; for (auto &k : z.kaynaklar) (zipa::biter(k, ".swift") ? sw : digerleri).push_back(k);
+            const bool swift = !sw.empty(); if (swift) digerleri.push_back(sd + "/kopru.m");
+            if (sw.size() == 1) { std::vector<uint8_t> v; zipa::dosyaOku(sw[0], v); z.kutuphane = !zipa::biter(sw[0], "/main.swift") && llvm::StringRef(reinterpret_cast<const char *>(v.data()), v.size()).contains("@main"); }
             // Derleyiciler derin özyineleme kullanır; iOS'un küçük iş parçacığı yığını yetmediği için 64 MB verilir.
             llvm::CrashRecoveryContext c1;
             if (!c1.RunSafelyOnThread([&] {
-                    if (!swift) { tamam = derle(zipa::derlemeAyarlari(k, nesneler[0], sdk), os); return; }
-                    tamam = swiftDerle(zipa::swiftAyarlari(k, nesneler[0], sdk, std::string(sdk) + "/swift", d + "/onbellek"), d + "/swift.log", os);
-                    if (tamam) { nesneler.push_back(d + "/kopru.o"); tamam = derle(zipa::derlemeAyarlari(std::string(sdk) + "/kopru.m", nesneler[1], sdk), os); }
+                    tamam = true;
+                    if (swift) { nesneler.push_back(d + "/swift.o"); tamam = swiftDerle(zipa::swiftAyarlari(z, sw, nesneler[0], sd, sd + "/swift", d + "/onbellek"), d + "/swift.log", os); }
+                    // İlk hatada durmak yerine bütün dosyaların hataları birlikte gösterilir.
+                    for (size_t i = 0; i < digerleri.size(); i++) { nesneler.push_back(d + "/n" + std::to_string(i) + ".o"); tamam &= derle(zipa::derlemeAyarlari(z, digerleri[i], nesneler.back(), sd), os); }
                 }, 64u << 20)) {
                 bozuk = true; tamam = false; os << "Derleyici beklenmedik şekilde durdu.\n";
             }
@@ -77,7 +80,7 @@ extern "C" bool zipa_derle(const char *kaynak, const char *klasor, const char *p
                 tamam = false;
                 llvm::CrashRecoveryContext c2;
                 bool saglam = c2.RunSafelyOnThread([&] {
-                    auto ayar = zipa::baglamaAyarlari(nesneler, program, sdk, swift); ayar.insert(ayar.begin(), "ld64.lld");
+                    auto ayar = zipa::baglamaAyarlari(z, nesneler, program, sdk, swift); ayar.insert(ayar.begin(), "ld64.lld");
                     auto r = lld::lldMain(isaretciler(ayar), os, os, {{lld::Darwin, &lld::macho::link}});
                     tamam = r.retCode == 0; bozuk = !r.canRunAgain;
                 }, 16u << 20);

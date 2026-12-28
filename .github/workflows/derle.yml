@@ -53,6 +53,12 @@ jobs:
           fi
           A=insa/Build/Products/Release-iphoneos/Zipa.app; ls -lh "$A"; test -f "$A/MiniSDK/include/ZipaUI.h"
           mkdir Payload && cp -R "$A" Payload/ && zip -qry Zipa-imzasiz.ipa Payload
+      - name: Info.plist birleştirmeyi dene
+        run: |
+          c++ -std=c++17 -O1 -w deneme/proje.cpp -o proje-dene && (cd deneme && zip -qr ../zar.zip zar) && mkdir zar-acik && ./proje-dene zar.zip zar-acik > zar.json
+          mkdir bilgi && cp deneme/bilgi.swift bilgi/main.swift
+          { swiftc -swift-version 5 bilgi/main.swift Kaynak/Uygulama/ProjeBilgi.swift -o bilgi-dene && ./bilgi-dene zar.json zar-acik/zar; } > bilgi.log 2>&1 || { grep -v '^::' bilgi.log | tail -20 | sed 's/^/::error::/'; exit 1; }
+          cat bilgi.log
       - name: Yerel kurulum sunucusunu dene
         run: |
           c++ -std=c++17 -O2 -w -c Kaynak/Motor/Imzalayici.cpp -o imzalayici.o

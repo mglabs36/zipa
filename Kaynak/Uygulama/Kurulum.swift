@@ -39,7 +39,7 @@ final class Kurulum: ObservableObject {
         var i = URLRequest(url: bilgi); i.cachePolicy = .reloadIgnoringLocalCacheData; i.timeoutInterval = 15
         do {
             let (_, y) = try await URLSession.shared.data(for: i)
-            guard (y as? HTTPURLResponse)?.statusCode == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Şimdilik yalnızca com.mglabs.zipa.deneme bu telefona kurulabiliyor."; return }
+            guard (y as? HTTPURLResponse)?.statusCode == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Paylaş ile IPA dosyasını alıp SideStore ile kurabilirsin."; return }
         } catch { hata = "Kurulum bilgisi alınamadı: \(error.localizedDescription)"; return }
         olaylar.append("Kurulum bilgisi hazır (\(http ? "HTTP" : "HTTPS"))")
         ac(URL(string: YerelSunucu.itms(bilgi.absoluteString)))

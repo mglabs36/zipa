@@ -1,0 +1,184 @@
+// Bir klasördeki projeyi (XcodeGen, Xcode ya da düz kaynak) tanıyıp Zipa'nın kendi tarifine (zipa.json) çevirir.
+#pragma once
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <set>
+#include "Deger.hpp"
+#include "Zip.hpp"
+
+namespace zipa {
+class ProjeCevirici {
+    fs::path kok, dizin; Deger notlar = Deger::liste(); std::map<std::string, std::string> ayar;
+    std::set<std::string> kaynak, varlik; std::map<std::string, std::string> dosya; // dosya: uygulamadaki yer → projedeki yol
+    std::string hedefAdi; Deger ekBilgi = Deger::harita();
+    std::string bilgiDosyasi, izinDosyasi, simge; std::set<std::string> baslik; long simgeBoy = 0;
+
+    void not_(const std::string &tur, const std::string &metin) { for (auto &x : notlar.l) if (x["metin"].s == metin) return; Deger d; d.koy("tur", tur); d.koy("metin", metin); notlar.ekle(d); }
+    static std::string metin(const fs::path &y) { std::vector<uint8_t> v; dosyaOku(y.string(), v); return std::string(v.begin(), v.end()); }
+    static std::string uzanti(const fs::path &p) { std::string u = p.extension().string(); for (auto &c : u) c = tolower(c); return u; }
+    std::string goreli(const fs::path &p) const { return p.lexically_normal().lexically_relative(kok.lexically_normal()).generic_string(); }
+    static bool kodMu(const std::string &u) { return u == ".swift" || u == ".m" || u == ".mm" || u == ".c" || u == ".cpp" || u == ".cc" || u == ".cxx"; }
+    static bool paketMi(const std::string &u) { return u == ".xcassets" || u == ".xcdatamodeld" || u == ".xcdatamodel" || u == ".bundle" || u == ".framework" || u == ".xcframework" || u == ".icon" || u == ".xcodeproj" || u == ".xcworkspace" || u == ".playground" || u == ".docc" || u == ".scnassets"; }
+
+    /// * ve ** içeren XcodeGen desenleri
+    static bool uyar(const std::string &d, const std::string &y) {
+        std::function<bool(size_t, size_t)> f = [&](size_t a, size_t b) -> bool {
+            if (a == d.size()) return b == y.size() || y[b] == '/';
+            if (d.compare(a, 3, "**/") == 0) { if (f(a + 3, b)) return true; for (size_t k = b; k < y.size(); k++) if (y[k] == '/' && f(a + 3, k + 1)) return true; return false; }
+            if (d.compare(a, 2, "**") == 0) return true;
+            if (d[a] == '*') { for (size_t k = b;; k++) { if (f(a + 1, k)) return true; if (k >= y.size() || y[k] == '/') return false; } }
+            return b < y.size() && (d[a] == '?' ? y[b] != '/' : d[a] == y[b]) && f(a + 1, b + 1);
+        }; return f(0, 0);
+    }
+
+    /// Değişkenleri yerine koyar: $(AD), ${AD}, $(AD:rfc1034identifier)
+    std::string ac(const std::string &s, int derin = 0) const {
+        if (derin > 12) return s; std::string o;
+        for (size_t i = 0; i < s.size(); i++) {
+            if (s[i] != '$' || i + 1 >= s.size() || (s[i + 1] != '(' && s[i + 1] != '{')) { o += s[i]; continue; }
+            size_t b = s.find(s[i + 1] == '(' ? ')' : '}', i); if (b == std::string::npos) { o += s.substr(i); break; }
+            std::string a = s.substr(i + 2, b - i - 2), ek; size_t k = a.find(':'); if (k != std::string::npos) { ek = a.substr(k + 1); a = a.substr(0, k); }
+            auto it = ayar.find(a); std::string v = a == "inherited" || it == ayar.end() ? "" : ac(it->second, derin + 1);
+            if (ek.find("rfc1034identifier") != std::string::npos) for (auto &c : v) if (!isalnum((unsigned char)c) && c != '.' && c != '-') c = '-';
+            if (ek.find("c99extidentifier") != std::string::npos) for (auto &c : v) if (!isalnum((unsigned char)c)) c = '_';
+            o += v; i = b;
+        } return o;
+    }
+    std::string a(const char *ad, const std::string &yoksa = "") const { auto it = ayar.find(ad); if (it == ayar.end()) return yoksa; std::string v = ac(it->second); return v.empty() ? yoksa : v; }
+    void ayarKoy(const Deger &d) { for (auto &[k, v] : d.h) { if (k == "base" || k == "configs" || k == "groups" || k.find('[') != std::string::npos) continue; std::string s; for (auto &x : v.hepsi()) s += (s.empty() ? "" : " ") + (x.tur == Deger::Mantik ? std::string(x.s == "true" ? "YES" : "NO") : x.s); size_t m = s.find("$(inherited)"); if (m != std::string::npos) s.replace(m, 12, ayar.count(k) ? ayar[k] : ""); ayar[k] = s; } }
+
+    /// Dosyayı türüne göre yerine koyar. yer: uygulama içindeki klasör öneki.
+    void ekle(const fs::path &p, const std::string &evre = "") {
+        const std::string u = uzanti(p), g = goreli(p), ad = p.filename().string(); std::error_code h;
+        if (!fs::exists(p, h)) { not_("eksik", "Eksik dosya: " + g + ". Büyük ihtimalle derlemeden önce çalışan bir betik üretiyor."); return; }
+        if (evre == "none" || evre == "headers") return;
+        if (evre != "resources" && kodMu(u)) { kaynak.insert(g); return; }
+        if (u == ".xcassets") { varlik.insert(g); varlikAc(p); return; }
+        if (u == ".storyboard" || u == ".xib") { if (ad.find("LaunchScreen") == std::string::npos && ad.find("Launch Screen") == std::string::npos) not_("olmaz", "Arayüz dosyası henüz çevrilemiyor: " + ad); return; }
+        if (u == ".xcdatamodeld" || u == ".xcdatamodel") { not_("olmaz", "Core Data modeli henüz çevrilemiyor: " + ad); return; }
+        if (u == ".metal") { not_("olmaz", "Metal gölgelendiricisi derlenemiyor: " + ad); return; }
+        if (u == ".xcstrings") { not_("uyari", "Çeviri kataloğu (" + ad + ") henüz kullanılmıyor, metinler ana dilde görünür."); return; }
+        if (u == ".icon") { not_("uyari", "Icon Composer simgesi (" + ad + ") kullanılamıyor, varsa Assets içindeki simge kullanılır."); return; }
+        if (u == ".intentdefinition") { not_("olmaz", "Siri niyet tanımı derlenemiyor: " + ad); return; }
+        if (u == ".framework" || u == ".xcframework" || u == ".a") { not_("olmaz", "Hazır kütüphane bağlanamıyor: " + ad); return; }
+        if (u == ".h" || u == ".hpp") { baslik.insert(goreli(p.parent_path())); return; }
+        if (u == ".pch" || u == ".modulemap" || u == ".xcconfig" || u == ".entitlements" || u == ".gpx" || u == ".xctestplan" || u == ".docc" || u == ".playground" || u == ".xcodeproj" || u == ".xcworkspace") return;
+        if (g == bilgiDosyasi || (evre.empty() && (ad == "Info.plist" || ad == ".gitignore" || u == ".md"))) return;
+        if (fs::is_directory(p, h)) { for (auto &x : fs::recursive_directory_iterator(p, h)) if (x.is_regular_file()) dosya[ad + "/" + x.path().lexically_relative(p).generic_string()] = goreli(x.path()); return; }
+        std::string yer = ad; for (auto &b : p.parent_path()) if (uzanti(b) == ".lproj") yer = b.string() + "/" + ad;
+        dosya[yer] = g;
+    }
+    /// Xcode'un Assets.car dosyası yerine resimler tek tek uygulamaya konur; iOS bunları da adıyla bulur.
+    void varlikAc(const fs::path &p) {
+        std::error_code h; for (auto &x : fs::recursive_directory_iterator(p, h)) {
+            if (!x.is_directory()) continue; const std::string u = uzanti(x.path()), ad = x.path().stem().string(); const bool sim = u == ".appiconset", res = u == ".imageset";
+            if (u == ".colorset") { not_("uyari", "Assets içindeki renkler henüz kullanılmıyor: " + ad); continue; }
+            if (u == ".dataset" || u == ".symbolset") { not_("uyari", "Assets içindeki bu öğe henüz kullanılmıyor: " + ad); continue; }
+            if (!sim && !res) continue;
+            const Deger j = Yaml::jsonOku(metin(x.path() / "Contents.json"));
+            for (auto &r : j["images"].l) { const std::string f = r["filename"].s; if (f.empty() || r["appearances"].var()) continue; const fs::path y = x.path() / f; const std::string e = uzanti(y); if (!fs::exists(y, h)) continue;
+                if (sim) { const long b = long(fs::file_size(y, h)); if (ad == a("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon") && e == ".png" && b > simgeBoy) { simge = goreli(y); simgeBoy = b; } continue; }
+                if (e != ".png" && e != ".jpg" && e != ".jpeg") { not_("uyari", "Yalnızca PNG ve JPG resimler kullanılabiliyor: " + ad); continue; }
+                const std::string o = r["scale"].s; dosya[ad + (o == "2x" ? "@2x" : o == "3x" ? "@3x" : "") + (r["idiom"].s == "ipad" ? "~ipad" : "") + e] = goreli(y); } }
+    }
+    void klasorEkle(const fs::path &p, const std::vector<std::string> &haric, const std::vector<std::string> &dahil = {}, const std::string &evre = "") {
+        std::error_code h; if (!fs::is_directory(p, h) || paketMi(uzanti(p))) { ekle(p, evre); return; }
+        std::vector<fs::path> ic; for (auto &x : fs::directory_iterator(p, h)) ic.push_back(x.path()); std::sort(ic.begin(), ic.end());
+        std::function<void(const fs::path &)> gez = [&](const fs::path &x) {
+            const std::string r = x.lexically_relative(p).generic_string(), ad = x.filename().string(); if (ad[0] == '.') return; for (auto &d : haric) if (uyar(d, r)) return;
+            if (fs::is_directory(x, h) && !paketMi(uzanti(x))) { std::vector<fs::path> v; for (auto &y : fs::directory_iterator(x, h)) v.push_back(y.path()); std::sort(v.begin(), v.end()); for (auto &y : v) gez(y); return; }
+            if (!dahil.empty()) { bool b = false; for (auto &d : dahil) b |= uyar(d, r); if (!b) return; } ekle(x, evre); };
+        for (auto &x : ic) gez(x);
+    }
+
+    void varsayilanlar(const std::string &ad) { hedefAdi = ad; ayar["TARGET_NAME"] = ad; if (!ayar.count("PRODUCT_NAME")) ayar["PRODUCT_NAME"] = "$(TARGET_NAME)"; if (!ayar.count("PRODUCT_MODULE_NAME")) ayar["PRODUCT_MODULE_NAME"] = "$(PRODUCT_NAME:c99extidentifier)"; ayar["EXECUTABLE_NAME"] = "Uygulama"; ayar["SRCROOT"] = ayar["PROJECT_DIR"] = "."; if (!ayar.count("DEVELOPMENT_LANGUAGE")) ayar["DEVELOPMENT_LANGUAGE"] = "en"; ayar["PRODUCT_BUNDLE_PACKAGE_TYPE"] = "APPL"; }
+
+    void izinNotu() { not_("uyari", "Özel izinler (App Groups gibi) imzaya henüz eklenmiyor."); }
+
+    // ---- XcodeGen ----
+    bool yamlProje(const fs::path &y) {
+        Deger p = Yaml::oku(metin(y)); const Deger &hedefler = p["targets"]; const std::pair<std::string, Deger> *h = nullptr; int uyg = 0;
+        for (auto &x : hedefler.h) if (x.second["type"].s == "application") { uyg++; if (!h || (h->second["platform"].s != "iOS" && x.second["platform"].s == "iOS")) h = &x; }
+        if (!h) { not_("olmaz", "project.yml içinde iOS uygulaması bulunamadı."); return false; }
+        if (uyg > 1) not_("uyari", "Projede birden fazla uygulama var, \"" + h->first + "\" seçildi.");
+        const Deger &t = h->second; if (p["include"].var()) not_("uyari", "project.yml başka dosyalar içeriyor (include), onlar okunmadı.");
+        auto ayarlar = [&](const Deger &s) { if (!s["base"].var() && !s["configs"].var()) ayarKoy(s); ayarKoy(s["base"]); for (auto &c : s["configs"].h) { std::string k = c.first; for (auto &x : k) x = tolower(x); if (k.find("release") != std::string::npos) ayarKoy(c.second); } };
+        const Deger &o = p["options"]; if (o["developmentLanguage"].var()) ayar["DEVELOPMENT_LANGUAGE"] = o["developmentLanguage"].s;
+        auto surum = [](const Deger &d) { return d.harita_mi() ? d["iOS"].s : d.s; }; if (surum(o["deploymentTarget"]).size()) ayar["IPHONEOS_DEPLOYMENT_TARGET"] = surum(o["deploymentTarget"]);
+        ayarlar(p["settings"]); if (surum(t["deploymentTarget"]).size()) ayar["IPHONEOS_DEPLOYMENT_TARGET"] = surum(t["deploymentTarget"]); ayarlar(t["settings"]); varsayilanlar(h->first);
+        if (!ayar.count("PRODUCT_BUNDLE_IDENTIFIER") && o["bundleIdPrefix"].var()) ayar["PRODUCT_BUNDLE_IDENTIFIER"] = o["bundleIdPrefix"].s + "." + h->first;
+        const fs::path d = dizin = y.parent_path(); if (ayar.count("INFOPLIST_FILE")) bilgiDosyasi = goreli(d / a("INFOPLIST_FILE")); if (ayar.count("CODE_SIGN_ENTITLEMENTS")) izinDosyasi = goreli(d / a("CODE_SIGN_ENTITLEMENTS"));
+        if (izinDosyasi.size() || t["entitlements"]["properties"].var()) izinNotu();
+        if (t["info"]["properties"].var()) ekBilgi = t["info"]["properties"];
+        auto liste = [](const Deger &x) { std::vector<std::string> v; for (auto &y : x.hepsi()) v.push_back(y.s); return v; };
+        auto kaynaklar = [&](const Deger &l, const std::string &evre) { for (auto &x : l.hepsi()) { const std::string yol = x.harita_mi() ? x["path"].s : x.s; if (yol.empty()) continue; const fs::path tam = d / ac(yol); std::error_code e; if (!fs::exists(tam, e) && x["optional"].s == "true") continue; const std::string b = x["buildPhase"].harita_mi() ? "resources" : x["buildPhase"].var() ? x["buildPhase"].s : evre; if (x["type"].s == "folder") { if (fs::is_directory(tam, e)) { for (auto &f : fs::recursive_directory_iterator(tam, e)) if (f.is_regular_file()) dosya[tam.filename().string() + "/" + f.path().lexically_relative(tam).generic_string()] = goreli(f.path()); } else ekle(tam, "resources"); continue; } klasorEkle(tam, liste(x["excludes"]), liste(x["includes"]), b); } };
+        kaynaklar(t["sources"], ""); kaynaklar(t["resources"], "resources");
+        for (auto &x : t["dependencies"].hepsi()) {
+            if (x["target"].var()) { const Deger &e = hedefler[x["target"].s]; const std::string tur = e["type"].s; if (tur.find("extension") != std::string::npos) not_("uyari", "Eklenti (widget gibi) şimdilik dahil edilmiyor: " + x["target"].s); else if (tur != "application") not_("olmaz", "Ayrı kütüphane hedefi henüz derlenemiyor: " + x["target"].s); }
+            if (x["package"].var()) not_("olmaz", "Dış Swift paketi henüz desteklenmiyor: " + x["package"].s); if (x["framework"].var() || x["carthage"].var()) not_("olmaz", "Hazır kütüphane bağlanamıyor: " + x["framework"].s + x["carthage"].s); }
+        for (const char *k : {"preBuildScripts", "prebuildScripts", "postCompileScripts", "postBuildScripts"}) if (t[k].var()) not_("uyari", "Derleme betikleri telefonda çalışmaz, atlandı.");
+        return true;
+    }
+
+    // ---- Xcode ----
+    bool xcodeProje(const fs::path &x) {
+        const Deger p = EskiPlist::oku(metin(x / "project.pbxproj")); const Deger &n = p["objects"]; std::map<std::string, const Deger *> nesne; for (auto &k : n.h) nesne[k.first] = &k.second;
+        static const Deger yok; auto bul = [&](const std::string &id) -> const Deger & { auto it = nesne.find(id); return it == nesne.end() ? yok : *it->second; };
+        const Deger &proje = bul(p["rootObject"].s); const Deger *h = nullptr; int uyg = 0;
+        for (auto &t : proje["targets"].l) { const Deger &d = bul(t.s); if (d["productType"].s == "com.apple.product-type.application") { uyg++; if (!h) h = &d; } }
+        if (!h) { not_("olmaz", "Xcode projesinde uygulama hedefi bulunamadı."); return false; } if (uyg > 1) not_("uyari", "Projede birden fazla uygulama var, \"" + (*h)["name"].s + "\" seçildi.");
+        fs::path d = x.parent_path(); if (proje["projectDirPath"].s.size()) d /= proje["projectDirPath"].s; if (proje["projectRoot"].s.size()) d /= proje["projectRoot"].s; dizin = d;
+        // dosyaların yolu üst gruplarından gelir
+        std::map<std::string, std::string> ust; for (auto &k : n.h) for (auto &c : k.second["children"].l) ust[c.s] = k.first;
+        std::function<fs::path(const std::string &, int)> yol = [&](const std::string &id, int derin) -> fs::path { const Deger &o = bul(id); const std::string a = o["path"].s, s = o["sourceTree"].s; if (derin > 40 || s == "SOURCE_ROOT") return d / a; if (s == "<absolute>") return a; auto it = ust.find(id); const fs::path b = it == ust.end() ? d : yol(it->second, derin + 1); return a.empty() ? b : b / a; };
+        auto ayarlar = [&](const Deger &hd) { const Deger &l = bul(hd["buildConfigurationList"].s); const Deger *s = nullptr; for (auto &c : l["buildConfigurations"].l) { const Deger &k = bul(c.s); if (!s || k["name"].s == "Release") s = &k; } if (!s) return; const std::string t = (*s)["baseConfigurationReference"].s; if (t.size()) { const std::string m = metin(yol(t, 0)); size_t b = 0; while (b < m.size()) { size_t e = m.find('\n', b); if (e == std::string::npos) e = m.size(); std::string r = m.substr(b, e - b); b = e + 1; size_t c = r.find("//"); if (c != std::string::npos) r = r.substr(0, c); size_t q = r.find('='); if (q == std::string::npos || r[0] == '#' || r.find('[') < q) continue; auto kirp = [](std::string z) { size_t i = z.find_first_not_of(" \t\r"), j = z.find_last_not_of(" \t\r;"); return i == std::string::npos ? std::string() : z.substr(i, j - i + 1); }; ayar[kirp(r.substr(0, q))] = kirp(r.substr(q + 1)); } } ayarKoy((*s)["buildSettings"]); };
+        if (proje["developmentRegion"].s.size()) ayar["DEVELOPMENT_LANGUAGE"] = proje["developmentRegion"].s; ayarlar(proje); ayarlar(*h); varsayilanlar((*h)["name"].s); ayar["PROJECT_NAME"] = x.stem().string();
+        if (ayar.count("INFOPLIST_FILE")) bilgiDosyasi = goreli(d / a("INFOPLIST_FILE")); if (ayar.count("CODE_SIGN_ENTITLEMENTS")) izinDosyasi = goreli(d / a("CODE_SIGN_ENTITLEMENTS"));
+        if (izinDosyasi.size()) izinNotu();
+        for (auto &e : (*h)["buildPhases"].l) { const Deger &f = bul(e.s); const std::string tur = f["isa"].s;
+            if (tur == "PBXShellScriptBuildPhase") { not_("uyari", "Derleme betikleri telefonda çalışmaz, atlandı."); continue; }
+            const bool kod = tur == "PBXSourcesBuildPhase", kay = tur == "PBXResourcesBuildPhase", fw = tur == "PBXFrameworksBuildPhase"; if (!kod && !kay && !fw) continue;
+            for (auto &b : f["files"].l) { const Deger &bf = bul(b.s); const std::string r = bf["fileRef"].s; if (fw) { if (bf["productRef"].s.size()) not_("olmaz", "Dış Swift paketi henüz desteklenmiyor: " + bul(bf["productRef"].s)["productName"].s); else if (r.size()) { const Deger &o = bul(r); if (o["sourceTree"].s != "SDKROOT" && o["sourceTree"].s != "DEVELOPER_DIR") not_("olmaz", "Hazır kütüphane bağlanamıyor: " + (o["name"].s.size() ? o["name"].s : o["path"].s)); } continue; }
+                if (r.empty()) continue; const Deger &o = bul(r); if (o["isa"].s == "PBXVariantGroup" || o["isa"].s == "XCVersionGroup") { if (o["isa"].s == "XCVersionGroup") ekle(yol(r, 0)); else for (auto &c : o["children"].l) ekle(yol(c.s, 0), kay ? "resources" : ""); } else ekle(yol(r, 0), kay ? "resources" : ""); } }
+        for (auto &g : (*h)["fileSystemSynchronizedGroups"].l) { const Deger &o = bul(g.s); std::vector<std::string> haric; for (auto &e : o["exceptions"].l) { const Deger &i = bul(e.s); if (&bul(i["target"].s) == h) for (auto &m : i["membershipExceptions"].l) haric.push_back(m.s); } klasorEkle(yol(g.s, 0), haric); }
+        for (auto &b : (*h)["dependencies"].l) { const Deger &t = bul(bul(b.s)["target"].s); if (t["productType"].s.find("extension") != std::string::npos) not_("uyari", "Eklenti (widget gibi) şimdilik dahil edilmiyor: " + t["name"].s); }
+        for (auto &b : (*h)["packageProductDependencies"].l) not_("olmaz", "Dış Swift paketi henüz desteklenmiyor: " + bul(b.s)["productName"].s);
+        return true;
+    }
+
+    /// Kodun kullandığı modüller. Yorumlar ve metinler atlanır.
+    std::set<std::string> moduller() const {
+        std::set<std::string> r; for (auto &k : kaynak) { const std::string m = metin(kok / k); const bool sw = uzanti(k) == ".swift"; bool yorum = false; size_t b = 0;
+            while (b < m.size()) { size_t e = m.find('\n', b); if (e == std::string::npos) e = m.size(); std::string s = m.substr(b, e - b); b = e + 1; if (yorum) { size_t y = s.find("*/"); if (y == std::string::npos) continue; s = s.substr(y + 2); yorum = false; } size_t i = s.find_first_not_of(" \t"); if (i == std::string::npos) continue; s = s.substr(i); if (s.rfind("/*", 0) == 0 && s.find("*/") == std::string::npos) { yorum = true; continue; }
+                auto ad = [&](size_t j) { std::string o; while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '_')) o += s[j++]; return o; };
+                if (sw) { while (!s.empty() && s[0] == '@') { size_t j = s.find(' '); if (j == std::string::npos) break; s = s.substr(s.find_first_not_of(' ', j) == std::string::npos ? s.size() : s.find_first_not_of(' ', j)); } for (const char *o : {"public ", "internal ", "private ", "fileprivate ", "package "}) if (s.rfind(o, 0) == 0) s = s.substr(strlen(o)); if (s.rfind("import ", 0) != 0) continue; size_t j = 7; for (const char *t : {"struct ", "class ", "enum ", "func ", "protocol ", "typealias ", "var ", "let "}) if (s.compare(j, strlen(t), t) == 0) j += strlen(t); r.insert(ad(j)); }
+                else if (s.rfind("@import ", 0) == 0) r.insert(ad(8)); else if (s.rfind("#import <", 0) == 0 || s.rfind("#include <", 0) == 0) { size_t j = s.find('<') + 1, y = s.find('/', j), k2 = s.find('>', j); if (y != std::string::npos && y < k2 && isupper((unsigned char)s[j])) r.insert(ad(j)); } } }
+        r.erase(""); r.erase("Swift"); r.erase(a("PRODUCT_MODULE_NAME")); return r;
+    }
+public:
+    /// klasor: açılmış proje. Sonuç zipa.json içeriğidir; "hata" alanı varsa proje tanınamamıştır.
+    static Deger cevir(const std::string &klasor) {
+        ProjeCevirici c; std::error_code h; fs::path yml, xc, ilkKod; Deger s = Deger::harita();
+        std::vector<std::pair<int, fs::path>> d; for (auto it = fs::recursive_directory_iterator(klasor, h); !h && it != fs::recursive_directory_iterator(); it.increment(h)) { const std::string ad = it->path().filename().string(), u = uzanti(it->path()); if (it->is_directory() && (ad[0] == '.' || ad == "Pods" || ad == "Carthage" || ad == "node_modules" || ad == "DerivedData" || it.depth() > 8)) { it.disable_recursion_pending(); continue; } d.emplace_back(it.depth(), it->path()); if (it->is_directory() && paketMi(u)) it.disable_recursion_pending(); }
+        std::sort(d.begin(), d.end()); bool flutter = false, unity = false, godot = false, web = false;
+        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; flutter |= ad == "pubspec.yaml"; godot |= ad == "project.godot"; unity |= ad == "ProjectVersion.txt"; web |= ad == "capacitor.config.json" || ad == "capacitor.config.ts"; }
+        auto hata = [&](const std::string &m) { s.koy("hata", m); return s; };
+        if (godot) return hata("Bu bir Godot projesi. Godot oyunları kendi aracıyla dışa aktarılır, Zipa derleyemez."); if (unity) return hata("Bu bir Unity projesi. Zipa yalnızca Swift, Objective-C ve C projelerini derler."); if (flutter && xc.empty()) return hata("Bu bir Flutter projesi. Zipa yalnızca Swift, Objective-C ve C projelerini derler.");
+        if (flutter) c.not_("olmaz", "Flutter motoru telefonda derlenemez."); if (web) c.not_("olmaz", "Capacitor projesi: web kısmı için ayrı bir Swift kabuğu gerekir.");
+        bool oldu; std::string tur; // project.yml varsa Xcode dosyası ondan üretilmiştir
+        if (!yml.empty()) { c.kok = yml.parent_path(); tur = "XcodeGen"; oldu = c.yamlProje(yml); } else if (!xc.empty()) { c.kok = xc.parent_path(); tur = "Xcode"; oldu = c.xcodeProje(xc); }
+        else if (!ilkKod.empty()) { c.kok = ilkKod.parent_path(); fs::path tek = klasor; std::vector<fs::path> v; for (;;) { v.clear(); for (auto &x : fs::directory_iterator(tek, h)) if (x.path().filename().string()[0] != '.') v.push_back(x.path()); if (v.size() == 1 && fs::is_directory(v[0], h)) tek = v[0]; else break; } c.kok = c.dizin = tek; tur = "Kaynak klasörü"; c.varsayilanlar(tek.filename().string()); c.klasorEkle(tek, {}); oldu = true; }
+        else return hata("Zip içinde derlenecek Swift, Objective-C ya da C dosyası bulunamadı.");
+        if (oldu && c.kaynak.empty()) { c.not_("olmaz", "Derlenecek kod dosyası bulunamadı."); }
+        auto liste = [](const std::set<std::string> &k) { Deger l = Deger::liste(); for (auto &x : k) l.ekle(x); return l; };
+        s.koy("bicim", "1"); s.koy("tur", tur); s.koy("kok", c.kok.lexically_normal().lexically_relative(fs::path(klasor).lexically_normal()).generic_string()); s.koy("hedef", c.hedefAdi);
+        std::string gorunen = c.a("INFOPLIST_KEY_CFBundleDisplayName"); if (c.ekBilgi["CFBundleDisplayName"].s.size()) gorunen = c.ac(c.ekBilgi["CFBundleDisplayName"].s); s.koy("ad", gorunen.empty() ? c.a("PRODUCT_NAME", c.hedefAdi) : gorunen); s.koy("kimlik", c.a("PRODUCT_BUNDLE_IDENTIFIER")); std::string mo = c.a("PRODUCT_MODULE_NAME", "Uygulama"); if (isdigit((unsigned char)mo[0])) mo = "_" + mo; s.koy("modul", mo); s.koy("surum", c.a("MARKETING_VERSION", "1.0")); s.koy("derlemeNo", c.a("CURRENT_PROJECT_VERSION", "1")); s.koy("enDusuk", c.a("IPHONEOS_DEPLOYMENT_TARGET", "16.0")); s.koy("cihaz", c.a("TARGETED_DEVICE_FAMILY", "1")); s.koy("swift", c.a("SWIFT_VERSION", "5.0"));
+        s.koy("simge", c.a("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon")); s.koy("kaynaklar", liste(c.kaynak)); s.koy("varliklar", liste(c.varlik)); s.koy("moduller", liste(c.moduller())); Deger ds = Deger::harita(); for (auto &[k, v] : c.dosya) ds.koy(k, v); s.koy("dosyalar", ds);
+        if (c.simge.size()) s.koy("simgeDosyasi", c.simge); s.koy("basliklar", liste(c.baslik));
+        if (c.ayar.count("SWIFT_OBJC_BRIDGING_HEADER")) { const std::string k = c.goreli(c.dizin / c.a("SWIFT_OBJC_BRIDGING_HEADER")); if (fs::exists(c.kok / k, h)) s.koy("kopru", k); else c.not_("eksik", "Eksik dosya: " + k); }
+        if (c.bilgiDosyasi.size() && fs::exists(c.kok / c.bilgiDosyasi, h)) s.koy("bilgiDosyasi", c.bilgiDosyasi); if (c.izinDosyasi.size() && fs::exists(c.kok / c.izinDosyasi, h)) s.koy("izinDosyasi", c.izinDosyasi); s.koy("ekBilgi", c.ekBilgi); Deger ay = Deger::harita(); for (auto &[k, v] : c.ayar) ay.koy(k, c.ac(v)); s.koy("ayarlar", ay); s.koy("notlar", c.notlar);
+        return s;
+    }
+};
+}

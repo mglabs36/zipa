@@ -68,7 +68,7 @@ inline const std::string kPlist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<
 using Dosyalar = std::map<std::string, Veri>; // uygulama klasörüne göre yol → içerik
 
 inline std::string kaynakListesi(const Dosyalar &d) {
-    auto dil = [](const std::string &a) { return a.find(".lproj/") != std::string::npos; };
+    auto dil = [](const std::string &a) { return a.find(".lproj/") != std::string::npos && a.rfind("Base.lproj/", 0) != 0; };
     std::string s = kPlist + "<dict>\n\t<key>files</key>\n\t<dict>\n";
     for (auto &[a, v] : d) {
         s += "\t\t<key>" + kacis(a) + "</key>\n";

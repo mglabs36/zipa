@@ -5,4 +5,14 @@ cd "$(dirname "$0")/.."; T=$(mktemp -d); LLD=$(ls -d /usr/lib/llvm-*/bin/ld64.ll
 c++ -std=c++17 deneme/ayarlar.cpp -o $T/a
 mapfile -t D < <($T/a d MiniSDK/ornek.m $T/o.o MiniSDK); clang -cc1 "${D[@]}"
 mapfile -t B < <($T/a b $T/o.o $T/uyg MiniSDK); $LLD "${B[@]}"
+# zip açma, projeyi tanıma ve Objective-C bölümünü başlık klasörüyle derleme
+c++ -std=c++17 deneme/proje.cpp -o $T/p
+(cd deneme && zip -qr $T/zar.zip zar) && mkdir $T/zar && $T/p $T/zar.zip $T/zar > $T/zar.json
+python3 - $T/zar.json <<'P'
+import json, sys
+d = json.load(open(sys.argv[1])); print(d)
+assert d["kimlik"] == "com.mglabs.zipa.zar" and d["ad"] == "Zar" and len(d["kaynaklar"]) == 4 and d["moduller"] == [] and d["notlar"] == []
+assert d["simgeDosyasi"].endswith("zar.png") and d["kopru"] == "Kaynak/Kopru.h" and d["basliklar"] == ["Kaynak", "Kaynak/Hesap"]
+P
+mapfile -t D < <($T/a d deneme/zar/Kaynak/Hesap/Istatistik.m $T/i.o MiniSDK deneme/zar/Kaynak/Hesap); clang -cc1 "${D[@]}"
 file $T/uyg; ls -l $T/uyg; echo $T

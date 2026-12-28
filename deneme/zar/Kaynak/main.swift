@@ -1,0 +1,1 @@
+ZipaBaslat { ZarEkrani() }

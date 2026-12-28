@@ -3,7 +3,7 @@ name: Swift temel kütüphanesi
 on:
   push:
     branches: [main, swift]
-    paths: ['.github/workflows/swift-kaynak.yml', 'araclar/swift-kaynak-yap.sh', 'MiniSDK/**', 'Kaynak/Motor/Argumanlar.hpp']
+    paths: ['.github/workflows/swift-kaynak.yml', 'araclar/swift-kaynak-yap.sh', 'MiniSDK/**', 'Kaynak/Motor/Argumanlar.hpp', 'deneme/zar/**']
 permissions:
   contents: write
 concurrency: { group: swift-kaynak, cancel-in-progress: true }
@@ -24,6 +24,7 @@ jobs:
           exit $KOD
       - name: Sakla
         run: |
+          if gh release view "$CIKTI" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx swift-kaynak.tar.gz; then echo "Zaten yayında"; exit 0; fi
           tar -czf swift-kaynak.tar.gz swift
           gh release view "$CIKTI" >/dev/null 2>&1 || gh release create "$CIKTI" --prerelease --title "Swift temel kütüphanesi ($S)" --notes "Zipa'nın içine konan açık kaynak Swift temel kütüphanesi bildirimleri. Kurulacak bir uygulama değildir. Swift, Apache 2.0 lisansıyla dağıtılır. Apple SDK'sı içermez."
           gh release upload "$CIKTI" swift-kaynak.tar.gz --clobber

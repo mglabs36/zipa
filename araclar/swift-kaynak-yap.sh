@@ -19,7 +19,12 @@ D="$K/iphoneos/libswiftCore.dylib"; test -f "$D"; lipo -info "$D"
 cp -R $W MiniSDK/swift; du -sh $W/*
 c++ -std=c++17 deneme/ayarlar.cpp -o ayarlar; mkdir onbellek
 args() { A=(); while IFS= read -r l; do A+=("$l"); done < <(./ayarlar "$@"); }
-args s MiniSDK/ornek.swift ornek.o MiniSDK MiniSDK/swift onbellek; echo "--- swift"; "$U/swift-frontend" -frontend "${A[@]}"
+bagla() { local B=(); for x in "${A[@]}"; do [ "$x" = -adhoc_codesign ] || B+=("$x"); done; "$(xcrun -f ld)" "${B[@]}"; }
+args s ornek.o MiniSDK MiniSDK/swift onbellek - - MiniSDK/ornek.swift; echo "--- swift"; "$U/swift-frontend" -frontend "${A[@]}"
 args d MiniSDK/kopru.m kopru.o MiniSDK; echo "--- kopru"; "$U/clang" -cc1 "${A[@]}"
-args B ornek.o kopru.o program MiniSDK; echo "--- bagla"; B=(); for x in "${A[@]}"; do [ "$x" = -adhoc_codesign ] || B+=("$x"); done; "$(xcrun -f ld)" "${B[@]}"
+args B program MiniSDK ornek.o kopru.o; echo "--- bagla"; bagla
 file program; otool -L program
+# birden fazla dosyalı örnek proje
+Z=deneme/zar; args s zar.o MiniSDK MiniSDK/swift onbellek $Z/Kaynak/Kopru.h $Z/Kaynak/Hesap $(find $Z/Kaynak -name '*.swift' | sort); echo "--- zar swift"; "$U/swift-frontend" -frontend "${A[@]}"
+args d $Z/Kaynak/Hesap/Istatistik.m ist.o MiniSDK $Z/Kaynak/Hesap; echo "--- zar objc"; "$U/clang" -cc1 "${A[@]}"
+args B zar MiniSDK zar.o ist.o kopru.o; echo "--- zar bagla"; bagla; file zar

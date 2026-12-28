@@ -14,6 +14,8 @@ inline uint32_t crc32(const std::vector<uint8_t> &v) {
     uint32_t c = ~0u; for (uint8_t b : v) c = t[(c ^ b) & 255] ^ (c >> 8); return ~c;
 }
 
+inline std::vector<std::string> satirlar(const char *m) { std::vector<std::string> v; std::string s; for (; m && *m; m++) if (*m == '\n') { if (!s.empty()) v.push_back(s); s.clear(); } else s += *m; if (!s.empty()) v.push_back(s); return v; }
+
 inline bool dosyaOku(const std::string &yol, std::vector<uint8_t> &v) {
     FILE *k = fopen(yol.c_str(), "rb"); if (!k) return false;
     uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, k)) > 0) v.insert(v.end(), b, b + n);
