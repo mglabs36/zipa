@@ -38,7 +38,8 @@ enum ProjeBilgi {
         case "UISupportedInterfaceOrientations_iPad": p["UISupportedInterfaceOrientations~ipad"] = parcala(v)
         case "UILaunchStoryboardName", "UIMainStoryboardFile": break
         case "UIBackgroundModes", "UIRequiredDeviceCapabilities": p[k] = parcala(v)
-        default: p[k] = v == "YES" ? true : v == "NO" ? false : v
+        case _ where v == "YES" || v == "NO": p[k] = v == "YES"
+        default: p[k] = v
         }
     }
     private static func parcala(_ s: String) -> [String] { s.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init) }

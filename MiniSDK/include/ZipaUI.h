@@ -19,6 +19,7 @@ static inline CGRect CGRectMake(CGFloat x, CGFloat y, CGFloat w, CGFloat h) { CG
 
 @protocol NSObject
 @end
+#pragma clang assume_nonnull begin
 __attribute__((objc_root_class)) @interface NSObject <NSObject>
 + (instancetype)alloc;
 + (instancetype)new;
@@ -27,6 +28,7 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 - (Class)class;
 - (BOOL)isKindOfClass:(Class)c;
 @end
+#pragma clang assume_nonnull end
 
 @interface NSString : NSObject
 @property (readonly) NSUInteger length;
