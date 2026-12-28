@@ -9,7 +9,7 @@
 
 namespace zipa {
 class ProjeCevirici {
-    fs::path kok, dizin; Deger notlar = Deger::liste(); std::map<std::string, std::string> ayar;
+    fs::path kok, dizin, sinir; Deger notlar = Deger::liste(); std::map<std::string, std::string> ayar;
     std::set<std::string> kaynak, varlik; std::map<std::string, std::string> dosya; // dosya: uygulamadaki yer → projedeki yol
     std::string hedefAdi; Deger ekBilgi = Deger::harita();
     std::string bilgiDosyasi, izinDosyasi, simge; std::set<std::string> baslik; long simgeBoy = 0;
@@ -18,6 +18,9 @@ class ProjeCevirici {
     static std::string metin(const fs::path &y) { std::vector<uint8_t> v; dosyaOku(y.string(), v); return std::string(v.begin(), v.end()); }
     static std::string uzanti(const fs::path &p) { std::string u = p.extension().string(); for (auto &c : u) c = tolower(c); return u; }
     std::string goreli(const fs::path &p) const { return p.lexically_normal().lexically_relative(kok.lexically_normal()).generic_string(); }
+    /// Proje, zip'ten açılan klasörün dışındaki dosyalara (Zipa'daki başka projelere) uzanamaz.
+    bool icinde(const fs::path &p) const { const fs::path r = p.lexically_normal().lexically_relative(sinir); return !r.empty() && *r.begin() != ".."; }
+    void disarida(const fs::path &p) { not_("eksik", "Zip'in dışını gösteren yol atlandı: " + goreli(p)); }
     static bool kodMu(const std::string &u) { return u == ".swift" || u == ".m" || u == ".mm" || u == ".c" || u == ".cpp" || u == ".cc" || u == ".cxx"; }
     static bool paketMi(const std::string &u) { return u == ".xcassets" || u == ".xcdatamodeld" || u == ".xcdatamodel" || u == ".bundle" || u == ".framework" || u == ".xcframework" || u == ".icon" || u == ".xcodeproj" || u == ".xcworkspace" || u == ".playground" || u == ".docc" || u == ".scnassets"; }
 
@@ -51,6 +54,7 @@ class ProjeCevirici {
     /// Dosyayı türüne göre yerine koyar. yer: uygulama içindeki klasör öneki.
     void ekle(const fs::path &p, const std::string &evre = "") {
         const std::string u = uzanti(p), g = goreli(p), ad = p.filename().string(); std::error_code h;
+        if (!icinde(p)) { disarida(p); return; }
         if (!fs::exists(p, h)) { not_("eksik", "Eksik dosya: " + g + ". Büyük ihtimalle derlemeden önce çalışan bir betik üretiyor."); return; }
         if (evre == "none" || evre == "headers") return;
         if (evre != "resources" && kodMu(u)) { kaynak.insert(g); return; }
@@ -77,13 +81,13 @@ class ProjeCevirici {
             if (u == ".dataset" || u == ".symbolset") { not_("uyari", "Assets içindeki bu öğe henüz kullanılmıyor: " + ad); continue; }
             if (!sim && !res) continue;
             const Deger j = Yaml::jsonOku(metin(x.path() / "Contents.json"));
-            for (auto &r : j["images"].l) { const std::string f = r["filename"].s; if (f.empty() || r["appearances"].var()) continue; const fs::path y = x.path() / f; const std::string e = uzanti(y); if (!fs::exists(y, h)) continue;
+            for (auto &r : j["images"].l) { const std::string f = r["filename"].s; if (f.empty() || r["appearances"].var()) continue; const fs::path y = x.path() / f; const std::string e = uzanti(y); if (!icinde(y) || !fs::exists(y, h)) continue;
                 if (sim) { const long b = long(fs::file_size(y, h)); if (ad == a("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon") && e == ".png" && b > simgeBoy) { simge = goreli(y); simgeBoy = b; } continue; }
                 if (e != ".png" && e != ".jpg" && e != ".jpeg") { not_("uyari", "Yalnızca PNG ve JPG resimler kullanılabiliyor: " + ad); continue; }
                 const std::string o = r["scale"].s; dosya[ad + (o == "2x" ? "@2x" : o == "3x" ? "@3x" : "") + (r["idiom"].s == "ipad" ? "~ipad" : "") + e] = goreli(y); } }
     }
     void klasorEkle(const fs::path &p, const std::vector<std::string> &haric, const std::vector<std::string> &dahil = {}, const std::string &evre = "") {
-        std::error_code h; if (!fs::is_directory(p, h) || paketMi(uzanti(p))) { ekle(p, evre); return; }
+        std::error_code h; if (!icinde(p) || !fs::is_directory(p, h) || paketMi(uzanti(p))) { ekle(p, evre); return; }
         std::vector<fs::path> ic; for (const auto &x : fs::directory_iterator(p, h)) ic.push_back(x.path()); std::sort(ic.begin(), ic.end());
         std::function<void(const fs::path &)> gez = [&](const fs::path &x) {
             const std::string r = x.lexically_relative(p).generic_string(), ad = x.filename().string(); if (ad[0] == '.') return; for (auto &d : haric) if (uyar(d, r)) return;
@@ -112,7 +116,7 @@ class ProjeCevirici {
         if (izinDosyasi.size() || t["entitlements"]["properties"].var()) izinNotu();
         if (t["info"]["properties"].var()) ekBilgi = t["info"]["properties"];
         auto liste = [](const Deger &x) { std::vector<std::string> v; for (auto &y : x.hepsi()) v.push_back(y.s); return v; };
-        auto kaynaklar = [&](const Deger &l, const std::string &evre) { for (auto &x : l.hepsi()) { const std::string yol = x.harita_mi() ? x["path"].s : x.s; if (yol.empty()) continue; const fs::path tam = d / ac(yol); std::error_code e; if (!fs::exists(tam, e) && x["optional"].s == "true") continue; const std::string b = x["buildPhase"].harita_mi() ? "resources" : x["buildPhase"].var() ? x["buildPhase"].s : evre; if (x["type"].s == "folder") { if (fs::is_directory(tam, e)) { for (const auto &f : fs::recursive_directory_iterator(tam, e)) if (f.is_regular_file()) dosya[tam.filename().string() + "/" + f.path().lexically_relative(tam).generic_string()] = goreli(f.path()); } else ekle(tam, "resources"); continue; } klasorEkle(tam, liste(x["excludes"]), liste(x["includes"]), b); } };
+        auto kaynaklar = [&](const Deger &l, const std::string &evre) { for (auto &x : l.hepsi()) { const std::string yol = x.harita_mi() ? x["path"].s : x.s; if (yol.empty()) continue; const fs::path tam = d / ac(yol); std::error_code e; if (!icinde(tam)) { disarida(tam); continue; } if (!fs::exists(tam, e) && x["optional"].s == "true") continue; const std::string b = x["buildPhase"].harita_mi() ? "resources" : x["buildPhase"].var() ? x["buildPhase"].s : evre; if (x["type"].s == "folder") { if (fs::is_directory(tam, e)) { for (const auto &f : fs::recursive_directory_iterator(tam, e)) if (f.is_regular_file()) dosya[tam.filename().string() + "/" + f.path().lexically_relative(tam).generic_string()] = goreli(f.path()); } else ekle(tam, "resources"); continue; } klasorEkle(tam, liste(x["excludes"]), liste(x["includes"]), b); } };
         kaynaklar(t["sources"], ""); kaynaklar(t["resources"], "resources");
         for (auto &x : t["dependencies"].hepsi()) {
             if (x["target"].var()) { const Deger &e = hedefler[x["target"].s]; const std::string tur = e["type"].s; if (tur.find("extension") != std::string::npos) not_("uyari", "Eklenti (widget gibi) şimdilik dahil edilmiyor: " + x["target"].s); else if (tur != "application") not_("olmaz", "Ayrı kütüphane hedefi henüz derlenemiyor: " + x["target"].s); }
@@ -132,7 +136,7 @@ class ProjeCevirici {
         // dosyaların yolu üst gruplarından gelir
         std::map<std::string, std::string> ust; for (auto &k : n.h) for (auto &c : k.second["children"].l) ust[c.s] = k.first;
         std::function<fs::path(const std::string &, int)> yol = [&](const std::string &id, int derin) -> fs::path { const Deger &o = bul(id); const std::string a = o["path"].s, s = o["sourceTree"].s; if (derin > 40 || s == "SOURCE_ROOT") return d / a; if (s == "<absolute>") return a; auto it = ust.find(id); const fs::path b = it == ust.end() ? d : yol(it->second, derin + 1); return a.empty() ? b : b / a; };
-        auto ayarlar = [&](const Deger &hd) { const Deger &l = bul(hd["buildConfigurationList"].s); const Deger *s = nullptr; for (auto &c : l["buildConfigurations"].l) { const Deger &k = bul(c.s); if (!s || k["name"].s == "Release") s = &k; } if (!s) return; const std::string t = (*s)["baseConfigurationReference"].s; if (t.size()) { const std::string m = metin(yol(t, 0)); size_t b = 0; while (b < m.size()) { size_t e = m.find('\n', b); if (e == std::string::npos) e = m.size(); std::string r = m.substr(b, e - b); b = e + 1; size_t c = r.find("//"); if (c != std::string::npos) r = r.substr(0, c); size_t q = r.find('='); if (q == std::string::npos || r[0] == '#' || r.find('[') < q) continue; auto kirp = [](std::string z) { size_t i = z.find_first_not_of(" \t\r"), j = z.find_last_not_of(" \t\r;"); return i == std::string::npos ? std::string() : z.substr(i, j - i + 1); }; ayar[kirp(r.substr(0, q))] = kirp(r.substr(q + 1)); } } ayarKoy((*s)["buildSettings"]); };
+        auto ayarlar = [&](const Deger &hd) { const Deger &l = bul(hd["buildConfigurationList"].s); const Deger *s = nullptr; for (auto &c : l["buildConfigurations"].l) { const Deger &k = bul(c.s); if (!s || k["name"].s == "Release") s = &k; } if (!s) return; const std::string t = (*s)["baseConfigurationReference"].s; if (t.size() && icinde(yol(t, 0))) { const std::string m = metin(yol(t, 0)); size_t b = 0; while (b < m.size()) { size_t e = m.find('\n', b); if (e == std::string::npos) e = m.size(); std::string r = m.substr(b, e - b); b = e + 1; size_t c = r.find("//"); if (c != std::string::npos) r = r.substr(0, c); size_t q = r.find('='); if (q == std::string::npos || r[0] == '#' || r.find('[') < q) continue; auto kirp = [](std::string z) { size_t i = z.find_first_not_of(" \t\r"), j = z.find_last_not_of(" \t\r;"); return i == std::string::npos ? std::string() : z.substr(i, j - i + 1); }; ayar[kirp(r.substr(0, q))] = kirp(r.substr(q + 1)); } } ayarKoy((*s)["buildSettings"]); };
         if (proje["developmentRegion"].s.size()) ayar["DEVELOPMENT_LANGUAGE"] = proje["developmentRegion"].s; ayarlar(proje); ayarlar(*h); varsayilanlar((*h)["name"].s); ayar["PROJECT_NAME"] = x.stem().string();
         if (ayar.count("INFOPLIST_FILE")) bilgiDosyasi = goreli(d / a("INFOPLIST_FILE")); if (ayar.count("CODE_SIGN_ENTITLEMENTS")) izinDosyasi = goreli(d / a("CODE_SIGN_ENTITLEMENTS"));
         if (izinDosyasi.size()) izinNotu();
@@ -159,7 +163,7 @@ class ProjeCevirici {
 public:
     /// klasor: açılmış proje. Sonuç zipa.json içeriğidir; "hata" alanı varsa proje tanınamamıştır.
     static Deger cevir(const std::string &klasor) {
-        ProjeCevirici c; std::error_code h; fs::path yml, xc, ilkKod; Deger s = Deger::harita();
+        ProjeCevirici c; c.sinir = fs::path(klasor).lexically_normal(); std::error_code h; fs::path yml, xc, ilkKod; Deger s = Deger::harita();
         std::vector<std::pair<int, fs::path>> d; for (auto it = fs::recursive_directory_iterator(klasor, h); !h && it != fs::recursive_directory_iterator(); it.increment(h)) { const std::string ad = it->path().filename().string(), u = uzanti(it->path()); if (it->is_directory() && (ad[0] == '.' || ad == "Pods" || ad == "Carthage" || ad == "node_modules" || ad == "DerivedData" || it.depth() > 8)) { it.disable_recursion_pending(); continue; } d.emplace_back(it.depth(), it->path()); if (it->is_directory() && paketMi(u)) it.disable_recursion_pending(); }
         std::sort(d.begin(), d.end()); bool flutter = false, unity = false, godot = false, web = false;
         for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; flutter |= ad == "pubspec.yaml"; godot |= ad == "project.godot"; unity |= ad == "ProjectVersion.txt"; web |= ad == "capacitor.config.json" || ad == "capacitor.config.ts"; }
@@ -176,10 +180,10 @@ public:
         auto liste = [](const std::set<std::string> &k) { Deger l = Deger::liste(); for (auto &x : k) l.ekle(x); return l; };
         s.koy("bicim", "1"); s.koy("tur", tur); s.koy("kok", c.kok.lexically_normal().lexically_relative(fs::path(klasor).lexically_normal()).generic_string()); s.koy("hedef", c.hedefAdi);
         std::string gorunen = c.a("INFOPLIST_KEY_CFBundleDisplayName"); if (c.ekBilgi["CFBundleDisplayName"].s.size()) gorunen = c.ac(c.ekBilgi["CFBundleDisplayName"].s); s.koy("ad", gorunen.empty() ? c.a("PRODUCT_NAME", c.hedefAdi) : gorunen); s.koy("kimlik", c.a("PRODUCT_BUNDLE_IDENTIFIER")); std::string mo = c.a("PRODUCT_MODULE_NAME", "Uygulama"); if (isdigit((unsigned char)mo[0])) mo = "_" + mo; s.koy("modul", mo); s.koy("surum", c.a("MARKETING_VERSION", "1.0")); s.koy("derlemeNo", c.a("CURRENT_PROJECT_VERSION", "1")); s.koy("enDusuk", c.a("IPHONEOS_DEPLOYMENT_TARGET", "16.0")); s.koy("cihaz", c.a("TARGETED_DEVICE_FAMILY", "1")); s.koy("swift", c.a("SWIFT_VERSION", "5.0"));
-        s.koy("simge", c.a("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon")); s.koy("kaynaklar", liste(c.kaynak)); s.koy("varliklar", liste(c.varlik)); s.koy("moduller", liste(c.moduller())); Deger ds = Deger::harita(); for (auto &[k, v] : c.dosya) ds.koy(k, v); s.koy("dosyalar", ds);
+        s.koy("simge", c.a("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon")); s.koy("kaynaklar", liste(c.kaynak)); s.koy("varliklar", liste(c.varlik)); s.koy("moduller", liste(c.moduller())); Deger ds = Deger::harita(); for (auto &[k, v] : c.dosya) if (const fs::path y = k; std::find(y.begin(), y.end(), "..") == y.end()) ds.koy(k, v); s.koy("dosyalar", ds);
         if (c.simge.size()) s.koy("simgeDosyasi", c.simge); s.koy("basliklar", liste(c.baslik));
-        if (c.ayar.count("SWIFT_OBJC_BRIDGING_HEADER")) { const std::string k = c.goreli(c.dizin / c.a("SWIFT_OBJC_BRIDGING_HEADER")); if (fs::exists(c.kok / k, h)) s.koy("kopru", k); else c.not_("eksik", "Eksik dosya: " + k); }
-        if (c.bilgiDosyasi.size() && fs::exists(c.kok / c.bilgiDosyasi, h)) s.koy("bilgiDosyasi", c.bilgiDosyasi); if (c.izinDosyasi.size() && fs::exists(c.kok / c.izinDosyasi, h)) s.koy("izinDosyasi", c.izinDosyasi); s.koy("ekBilgi", c.ekBilgi); Deger ay = Deger::harita(); for (auto &[k, v] : c.ayar) ay.koy(k, c.ac(v)); s.koy("ayarlar", ay); s.koy("notlar", c.notlar);
+        if (c.ayar.count("SWIFT_OBJC_BRIDGING_HEADER")) { const std::string k = c.goreli(c.dizin / c.a("SWIFT_OBJC_BRIDGING_HEADER")); if (!c.icinde(c.kok / k)) c.disarida(c.kok / k); else if (fs::exists(c.kok / k, h)) s.koy("kopru", k); else c.not_("eksik", "Eksik dosya: " + k); }
+        if (c.bilgiDosyasi.size() && c.icinde(c.kok / c.bilgiDosyasi) && fs::exists(c.kok / c.bilgiDosyasi, h)) s.koy("bilgiDosyasi", c.bilgiDosyasi); if (c.izinDosyasi.size() && c.icinde(c.kok / c.izinDosyasi) && fs::exists(c.kok / c.izinDosyasi, h)) s.koy("izinDosyasi", c.izinDosyasi); s.koy("ekBilgi", c.ekBilgi); Deger ay = Deger::harita(); for (auto &[k, v] : c.ayar) ay.koy(k, c.ac(v)); s.koy("ayarlar", ay); s.koy("notlar", c.notlar);
         return s;
     }
 };

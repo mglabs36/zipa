@@ -97,6 +97,7 @@ final class Derleyici: ObservableObject {
         }
         isBilgisi += "\nİmza: \(sor ? "henüz seçilmedi" : hesap == nil ? "imzasız" : "Ad Hoc")"
         ilerleme = 0.06; kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
+        if Yetkiler.zipaninKimligi(kimlik) { gunluk = "\(kimlik) Zipa'nın kendi Bundle ID'si. Projeye başka bir Bundle ID ver."; yenidenImza = false; durum = .hata; return }
         gunluk = "Derleniyor…"
         if case .mac(let p, let m) = is_ { macte(p, m, ad: ad, kimlik: kimlik, hesap: hesap, sor: sor); return }
         gorev = Task {
@@ -218,6 +219,10 @@ final class Derleyici: ObservableObject {
                     UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari)
                 }
                 try Task.checkCancellation()
+                if let h = ProjeBilgi.kimlikSorunu(hazir, beklenen: kimlik) {
+                    for a in [yarim, hazirAnahtari] { UserDefaults.standard.removeObject(forKey: a) }
+                    throw Sorun(h)
+                }
                 ilerleme = 0.88
                 if sor { gunluk = Self.soru; durum = .imzaBekliyor; return }
                 imzada = true
@@ -319,6 +324,7 @@ final class Derleyici: ObservableObject {
                 kaynaklar = [kaynak.path]
                 bilgi = ProjeBilgi.temel(ad: ad, kimlik: kimlik); bilgi["UISupportedInterfaceOrientations"] = ["UIInterfaceOrientationPortrait"]
             case .proje(let p):
+                if let y = ProjeBilgi.disariTasan(p.bilgi) { throw Sorun("Proje, zip'in dışındaki bir dosyayı gösteriyor, derlenmedi: \(y)") }
                 let yol = { (y: String) in p.kok.appendingPathComponent(y).standardizedFileURL.path }
                 kaynaklar = p.kaynaklar.map(yol); basliklar = p.basliklar.map(yol); kopru = p.kopru.map(yol) ?? ""
                 modul = p.modul; enDusuk = p.enDusuk; surum = p.swift; silinecek = p.kok.path + "/"
