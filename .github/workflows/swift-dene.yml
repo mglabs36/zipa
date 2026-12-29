@@ -1,0 +1,41 @@
+name: Swift denemesi
+on:
+  push:
+    branches: [dene]
+    paths: ['Kaynak/**', 'deneme/bilgi.swift', 'deneme/uctan.*', 'project.yml', 'Ek-Info.plist', '.github/workflows/swift-dene.yml']
+concurrency: { group: swift-dene, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  uygulama:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    name: "tur-swift"
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zipa'yı derle
+        run: |
+          eval "$(sed -n 's/^  MOTOR: "\(.*\)"/MOTOR=\1/p; s/^  KAYNAK: "\(.*\)"/KAYNAK=\1/p' .github/workflows/derle.yml)"
+          gh release download "$MOTOR" -p motor.tar.gz && tar -xzf motor.tar.gz; cp motor/LLVM-LISANS.txt MiniSDK/
+          gh release download "$KAYNAK" -p swift-kaynak.tar.gz && tar -xzf swift-kaynak.tar.gz -C MiniSDK
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          xcodebuild -project Zipa.xcodeproj -scheme Zipa -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath insa CODE_SIGNING_ALLOWED=NO OTHER_SWIFT_FLAGS='-Xfrontend -solver-expression-time-threshold=15 -Xfrontend -warn-long-function-bodies=4000' build > derleme.log 2>&1 & P=$!; for i in $(seq 60); do kill -0 $P 2>/dev/null || break; sleep 10; done; kill -0 $P 2>/dev/null && { echo '::error::Swift takıldı'; ps ax -o time,command | grep -o 'swift-frontend.*primary-file [^ ]*' | sed 's/.*primary-file/::error::/' | head; kill $P; }; grep -E 'warning: .*(to type-check|took)' derleme.log | sort -u | head -8 | sed 's/^/::warning::/'; wait $P || { grep -A3 'error:' derleme.log | head -40 | sed 's/^/::error::/'; exit 1; }
+      - name: Birim denemeleri
+        run: |
+          c++ -std=c++17 -O1 -w deneme/proje.cpp -o proje-dene && (cd deneme && zip -qr ../zar.zip zar) && mkdir zar-acik && ./proje-dene zar.zip zar-acik > zar.json
+          mkdir bilgi && cp deneme/bilgi.swift bilgi/main.swift
+          { swiftc -swift-version 5 bilgi/main.swift Kaynak/Uygulama/{ProjeBilgi,KodDosyasi,Bitis,DepoAgaci,HataAciklama,YuklemeKurali}.swift -o bilgi-dene && ./bilgi-dene zar.json zar-acik/zar; } > bilgi.log 2>&1 || { grep -v '^::' bilgi.log | tail -20 | sed 's/^/::error::/'; exit 1; }
+  uctan:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    name: "tur-uctan"
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dene
+        run: |
+          bash deneme/uctan.sh > d.log 2>&1 && KOD=0 || KOD=$?
+          tail -100 d.log; [ $KOD = 0 ] && T=notice || T=error
+          { [ $KOD = 0 ] || grep -nE 'error:|HATA|YANLI' d.log | head -25; tail -90 d.log | cut -c1-400; } | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-20000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          exit $KOD

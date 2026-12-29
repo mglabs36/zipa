@@ -15,7 +15,9 @@ enum Derlenecek { case kod(String, Dil), proje(Proje), mac(Proje, MacHesabi) }
 @MainActor
 final class Derleyici: ObservableObject {
     enum Durum: Equatable { case bekliyor, calisiyor, imzaBekliyor, bitti(URL), hata }
-    @Published var durum: Durum = .bekliyor { didSet { gunlukDosyasi = durum == .hata ? gunlukYaz() : nil } }
+    @Published var durum: Durum = .bekliyor { didSet { aciklama = durum == .hata && !imzadaTakildi ? HataAciklama.bul(gunluk + "\n" + tamGunluk) : []; gunlukDosyasi = durum == .hata ? gunlukYaz() : nil } }
+    /// Hatanın Türkçe açıklaması
+    @Published private(set) var aciklama: [String] = []
     /// Hata olunca paylaşılabilen metin dosyası
     @Published private(set) var gunlukDosyasi: URL?
     private var tamGunluk = "", isBilgisi = ""
@@ -45,7 +47,7 @@ final class Derleyici: ObservableObject {
     }
     /// Sorudan vazgeçilince önceki hazır derlemeye döner
     func imzaVazgec(_ p: Proje) { guard durum == .imzaBekliyor else { return }; UserDefaults.standard.removeObject(forKey: "macimza|" + p.id); ilerleme = 0; durum = .bekliyor; geriYukle(p) }
-    static func hazirVar(_ p: Proje) -> Bool { kayit(p.id) != nil }
+    static func hazirVar(_ p: Proje) -> Bool { secili(p.id) != nil }
     private static let soru = "Derlendi. Şimdi imzayı seç."
     private var surenAd = "", surenKimlik = ""
     private var suren: Derlenecek?
@@ -83,6 +85,7 @@ final class Derleyici: ObservableObject {
         let ad = isBilgisi.split(separator: "\n").first?.dropFirst(10).prefix { $0 != "(" }.filter { $0.isLetter || $0.isNumber || $0 == " " }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: " ", with: "-") ?? ""
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("Zipa-gunluk-\(ad.isEmpty ? "uygulama" : ad).txt")
         var m = "Zipa \(Guncelleme.surum), iOS \(UIDevice.current.systemVersion)\n\(Date().formatted(date: .long, time: .shortened))\n\(isBilgisi)\n\n=== HATA ===\n\(gunluk)\n"
+        if !aciklama.isEmpty { m += "\n=== NE YAPMALI ===\n\(aciklama.joined(separator: "\n"))\n" }
         if !tamGunluk.isEmpty { m += "\n=== XCODE GÜNLÜĞÜ ===\n\(tamGunluk)\n" }
         return (try? Data(m.utf8).write(to: u, options: .atomic)).map { u }
     }
@@ -159,27 +162,68 @@ final class Derleyici: ObservableObject {
     static func icin(_ p: Proje) -> Derleyici { if let d = acik[p.id] { return d }; let d = Derleyici(); acik[p.id] = d; d.geriYukle(p); return d }
 
     // MARK: son derlemeyi saklama
-    private struct Kayit: Codable { var dosya: String, ad: String, kimlik: String, surum: String, yayin: Int, imzali: Bool, yazi: String }
+    struct Kayit: Codable, Identifiable { var dosya: String, ad: String, kimlik: String, surum: String, yayin: Int, imzali: Bool, yazi: String; var id: Int { yayin }; var tarih: Date { Date(timeIntervalSince1970: Double(yayin)) } }
+    /// Seçili derleme bugünkü koddan değil, daha eskiden kalma
+    @Published private(set) var eski = false
     nonisolated private static func yer(_ id: String) -> URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("derlemeler", isDirectory: true).appendingPathComponent(id, isDirectory: true) }
-    /// Hazır IPA'yı kalıcı yere taşır; Zipa kapansa da kurulabilir ve yayınlanabilir.
+    /// Hazır IPA'yı kalıcı yere taşır; Zipa kapansa da kurulabilir ve yayınlanabilir. Son üç derleme durur.
     private func sakla(_ ipa: URL, _ p: Proje, ad: String, kimlik: String, surum: String, yayin: Int, imzali: Bool, yazi: String) throws -> URL {
-        var k = Self.yer(p.id); let fm = FileManager.default
+        _ = Self.kayitlar(p.id) // eski düzeni yenisine geçirir
+        var ust = Self.yer(p.id); let k = ust.appendingPathComponent(String(yayin), isDirectory: true), fm = FileManager.default
         try? fm.removeItem(at: k); try fm.createDirectory(at: k, withIntermediateDirectories: true)
-        var r = URLResourceValues(); r.isExcludedFromBackup = true; try? k.setResourceValues(r)
+        var r = URLResourceValues(); r.isExcludedFromBackup = true; try? ust.setResourceValues(r)
         let u = k.appendingPathComponent(ipa.lastPathComponent); try fm.moveItem(at: ipa, to: u)
         try JSONEncoder().encode(Kayit(dosya: ipa.lastPathComponent, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, imzali: imzali, yazi: yazi)).write(to: k.appendingPathComponent("kayit.json"))
+        for a in ["secili|", "eskikod|"] { UserDefaults.standard.removeObject(forKey: a + p.id) }
+        eski = false
+        // Eskiler en çok iki tane ve toplam 1 GB
+        var toplam = 0, kac = 0
+        for x in Self.kayitlar(p.id) where x.yayin != yayin { toplam += Self.boy(p.id, x); kac += 1; if kac > 2 || toplam > 1 << 30 { Self.kayitSil(p.id, x) } }
         return u
     }
-    private static func kayit(_ id: String) -> Kayit? { (try? Data(contentsOf: yer(id).appendingPathComponent("kayit.json"))).flatMap { try? JSONDecoder().decode(Kayit.self, from: $0) } }
+    static func dosya(_ id: String, _ r: Kayit) -> URL { yer(id).appendingPathComponent(String(r.yayin)).appendingPathComponent(r.dosya) }
+    static func boy(_ id: String, _ r: Kayit) -> Int { ((try? FileManager.default.attributesOfItem(atPath: dosya(id, r).path)[.size]) as? Int) ?? 0 }
+    static func kayitSil(_ id: String, _ r: Kayit) { try? FileManager.default.removeItem(at: yer(id).appendingPathComponent(String(r.yayin))) }
+    /// Saklanan derlemeler, en yeni üstte
+    static func kayitlar(_ id: String) -> [Kayit] {
+        let fm = FileManager.default, k = yer(id), oku = { (u: URL) -> Kayit? in (try? Data(contentsOf: u.appendingPathComponent("kayit.json"))).flatMap { try? JSONDecoder().decode(Kayit.self, from: $0) } }
+        // 0.1.40 ve öncesi tek derlemeyi doğrudan bu klasörde tutuyordu
+        if let e = oku(k) {
+            let y = k.appendingPathComponent(String(e.yayin), isDirectory: true); try? fm.createDirectory(at: y, withIntermediateDirectories: true)
+            for a in [e.dosya, "kayit.json"] { try? fm.moveItem(at: k.appendingPathComponent(a), to: y.appendingPathComponent(a)) }
+        }
+        return ((try? fm.contentsOfDirectory(at: k, includingPropertiesForKeys: nil)) ?? []).compactMap(oku).filter { fm.fileExists(atPath: dosya(id, $0).path) }.sorted { $0.yayin > $1.yayin }
+    }
+    /// Ekranda duran derleme: seçilen, yoksa en yenisi. Kod yenilendiyse yeniden derlenene kadar hiçbiri.
+    private static func secili(_ id: String) -> Kayit? {
+        let s = UserDefaults.standard.string(forKey: "secili|" + id); if s == "yok" { return nil }
+        let l = kayitlar(id); return l.first { String($0.yayin) == s } ?? l.first
+    }
+    static func sonSurum(_ id: String) -> String? { kayitlar(id).first?.surum }
+    /// Saklanan bir derlemeye döner
+    func don(_ p: Proje, _ r: Kayit) {
+        guard durum != .calisiyor else { return }
+        UserDefaults.standard.removeObject(forKey: "macimza|" + p.id); UserDefaults.standard.set(String(r.yayin), forKey: "secili|" + p.id)
+        kurulacak = nil; suren = nil; durum = .bekliyor; geriYukle(p)
+    }
+    /// Projenin kodu yenilendi: önceki derlemeler yeni klasöre geçer, Mac'ten kalan yarım paket atılır
+    static func tasi(_ eski: String, _ yeni: String) {
+        _ = kayitlar(eski); let fm = FileManager.default
+        try? fm.createDirectory(at: yer(yeni).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.moveItem(at: yer(eski), to: yer(yeni))
+        UserDefaults.standard.set("yok", forKey: "secili|" + yeni); UserDefaults.standard.set(true, forKey: "eskikod|" + yeni)
+        unut(eski)
+    }
     private func geriYukle(_ p: Proje) {
         // Zipa kapanmadan önce derlenmiş ama imzası seçilmemiş
         if let m = MacDeposu.ortak.hesap, p.macGerekli, UserDefaults.standard.string(forKey: "macimza|" + p.id) != nil, Self.yenidenImzalanir(p) {
             imzaSor(.mac(p, m), ad: p.ad.trimmingCharacters(in: .whitespaces), kimlik: p.kimlik); return
         }
-        let k = Self.yer(p.id)
-        guard let r = Self.kayit(p.id) else { return }
-        let u = k.appendingPathComponent(r.dosya); guard FileManager.default.fileExists(atPath: u.path) else { return }
-        if !p.macGerekli { suren = .proje(p) } else if let m = MacDeposu.ortak.hesap, Self.yenidenImzalanir(p) { suren = .mac(p, m) }
+        eski = false
+        guard let r = Self.secili(p.id) else { return }
+        let u = Self.dosya(p.id, r)
+        eski = UserDefaults.standard.bool(forKey: "eskikod|" + p.id) || r.yayin != Self.kayitlar(p.id).first?.yayin
+        if eski { suren = nil } else if !p.macGerekli { suren = .proje(p) } else if let m = MacDeposu.ortak.hesap, Self.yenidenImzalanir(p) { suren = .mac(p, m) }
         surenAd = r.ad; surenKimlik = r.kimlik
         if r.imzali { kurulacak = KurulacakUygulama(ipa: u, ad: r.ad, kimlik: r.kimlik, surum: r.surum, yayin: r.yayin, simge: p.simge) }
         gunluk = r.yazi; ilerleme = 1; durum = .bitti(u)
@@ -189,7 +233,7 @@ final class Derleyici: ObservableObject {
         acik[id] = nil
         if let no = UserDefaults.standard.object(forKey: isAnahtari(id)) as? Int, let m = MacDeposu.ortak.hesap { Task { await MacBaglantisi(m).isiSil(no) } }
         for u in [yer(id), macKlasoru.appendingPathComponent(id)] { try? FileManager.default.removeItem(at: u) }
-        for a in ["macimza|", "machazir|", "macisi|"] { UserDefaults.standard.removeObject(forKey: a + id) }
+        for a in ["macimza|", "machazir|", "macisi|", "macad|", "secili|", "eskikod|"] { UserDefaults.standard.removeObject(forKey: a + id) }
     }
     private static func isAnahtari(_ id: String) -> String { "macisi|" + id }
     /// Zipa kapanmış olsa bile Mac'te süren iş
@@ -209,12 +253,18 @@ final class Derleyici: ObservableObject {
             do {
                 if !(yalnizImza && FileManager.default.fileExists(atPath: hazir.path)) {
                     var no = Self.bekleyen(p)
+                    UserDefaults.standard.set(ad, forKey: "macad|" + p.id); Haberci.izinIste()
                     if no == nil {
-                        let zip = try await Task.detached { try Self.ziple(p.klasor) }.value
+                        // GitHub'dan alınan projenin kodu telefondan geçmez
+                        var uzak: Data?
+                        do { uzak = try await b.uzakPaket(p) } catch { try Task.checkCancellation(); if p.hafif { throw error } }
+                        if uzak == nil, p.hafif { throw Sorun("Bu projenin kodu GitHub'dan alınamadı. Projeyi GitHub'dan yeniden al.") }
+                        let zip: Data
+                        if let uzak { zip = uzak } else { zip = try await Task.detached { try Self.ziple(p.klasor) }.value }
                         try Task.checkCancellation()
                         ilerleme = 0.12
                         let boy = zip.count > 5 << 20 ? "\(zip.count >> 20) MB" : "\(zip.count >> 10) KB", uzun = zip.count > 30 << 20
-                        gunluk = "Kilitlenip gönderiliyor (\(boy))…"
+                        gunluk = uzak != nil ? "Mac, kodu doğrudan GitHub'dan alacak…" : "Kilitlenip gönderiliyor (\(boy))…"
                         // Uzun yüklemede ekran kapanırsa iOS bağlantıyı keser
                         UIApplication.shared.isIdleTimerDisabled = uzun; defer { UIApplication.shared.isIdleTimerDisabled = false }
                         no = try await b.gonder(zip) { [weak self] o in
@@ -236,7 +286,7 @@ final class Derleyici: ObservableObject {
                             // Xcode ne kadar kaldığını söylemez; fermuar giderek yavaşlayarak ilerler
                             self.ilerleme = max(self.ilerleme, m.hasPrefix("Mac derliyor") ? 0.25 + 0.5 * (1 - exp(-sn / 180)) : 0.2)
                         }
-                    } catch { if benim == sira, !(error is URLError) { UserDefaults.standard.removeObject(forKey: anahtar); let n = no!; Task { await b.isiSil(n) } }; throw error }
+                    } catch { if benim == sira, !(error is URLError), !(error is CancellationError) { if UIApplication.shared.applicationState != .active { Haberci.haberVer(p.id, no!, oldu: false) }; UserDefaults.standard.removeObject(forKey: anahtar); let n = no!; Task { await b.isiSil(n) } }; throw error }
                     try Task.checkCancellation()
                     UserDefaults.standard.removeObject(forKey: anahtar)
                     gunluk = "Paket açılıyor…"; ilerleme = 0.8
@@ -252,6 +302,7 @@ final class Derleyici: ObservableObject {
                     try? FileManager.default.removeItem(at: hazir)
                     try FileManager.default.createDirectory(at: Self.macKlasoru, withIntermediateDirectories: true)
                     try FileManager.default.moveItem(at: acilan, to: hazir)
+                    if UIApplication.shared.applicationState != .active { Haberci.haberVer(p.id, no!, oldu: true) }
                     UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari)
                 }
                 try Task.checkCancellation()
@@ -286,7 +337,7 @@ final class Derleyici: ObservableObject {
         basla(.mac(p, m), ad: p.ad.trimmingCharacters(in: .whitespaces), kimlik: p.kimlik, hesap: hesap, sor: false)
     }
     nonisolated private static var macKlasoru: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mac", isDirectory: true) }
-    nonisolated private static func ziple(_ k: URL) throws -> Data {
+    nonisolated static func ziple(_ k: URL) throws -> Data {
         var h: NSError?, s: Result<Data, Error> = .failure(Sorun("Proje sıkıştırılamadı."))
         NSFileCoordinator().coordinate(readingItemAt: k, options: .forUploading, error: &h) { u in s = Result { try Data(contentsOf: u, options: .mappedIfSafe) } }
         if let h { throw h }

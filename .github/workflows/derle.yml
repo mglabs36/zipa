@@ -57,7 +57,7 @@ jobs:
         run: |
           c++ -std=c++17 -O1 -w deneme/proje.cpp -o proje-dene && (cd deneme && zip -qr ../zar.zip zar) && mkdir zar-acik && ./proje-dene zar.zip zar-acik > zar.json
           mkdir bilgi && cp deneme/bilgi.swift bilgi/main.swift
-          { swiftc -swift-version 5 bilgi/main.swift Kaynak/Uygulama/ProjeBilgi.swift Kaynak/Uygulama/KodDosyasi.swift Kaynak/Uygulama/Bitis.swift -o bilgi-dene && ./bilgi-dene zar.json zar-acik/zar; } > bilgi.log 2>&1 || { grep -v '^::' bilgi.log | tail -20 | sed 's/^/::error::/'; exit 1; }
+          { swiftc -swift-version 5 bilgi/main.swift Kaynak/Uygulama/ProjeBilgi.swift Kaynak/Uygulama/KodDosyasi.swift Kaynak/Uygulama/Bitis.swift Kaynak/Uygulama/DepoAgaci.swift Kaynak/Uygulama/HataAciklama.swift Kaynak/Uygulama/YuklemeKurali.swift -o bilgi-dene && ./bilgi-dene zar.json zar-acik/zar; } > bilgi.log 2>&1 || { grep -v '^::' bilgi.log | tail -20 | sed 's/^/::error::/'; exit 1; }
           cat bilgi.log
       - name: Yerel kurulum sunucusunu dene
         run: |

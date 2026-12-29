@@ -10,6 +10,8 @@ mapfile -t B < <($T/a b $T/o.o $T/uyg MiniSDK); $LLD "${B[@]}"
 c++ -std=c++17 deneme/proje.cpp -o $T/p
 python3 -I deneme/bozuk.py $T/p
 python3 -I deneme/turler.py $T/p
+for B in mac/*.sh deneme/*.sh; do bash -n "$B"; done
+bash deneme/uzak.sh
 (cd deneme && zip -qr $T/zar.zip zar) && mkdir $T/zar && $T/p $T/zar.zip $T/zar > $T/zar.json
 python3 - $T/zar.json <<'P'
 import json, sys

@@ -69,22 +69,35 @@ struct MacBaglantisi: Sendable {
         return r
     }
     private func kodDenetle(_ y: URLResponse) throws -> Int {
-        let kod = (y as? HTTPURLResponse)?.statusCode ?? 0
-        Sureler.githubBitis(y as? HTTPURLResponse)
+        let y = y as? HTTPURLResponse, kod = y?.statusCode ?? 0
+        // Adresteki /repos/sahip/ad/ hangi depodan söz edildiğini söyler
+        let p = y?.url?.path.split(separator: "/").map(String.init) ?? [], depo = p.count > 2 && p[0] == "repos" ? p[1] + "/" + p[2] : h.depo
+        Sureler.githubBitis(y)
         switch kod {
         case 200..<300: return kod
         case 401: throw Sorun("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
-        case 404: throw YokHatasi(depo: h.depo)
-        case 403: throw Sorun("GitHub \(h.depo) deposuna izin vermedi (\(kod)). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
+        case 404: throw YokHatasi(depo: depo)
+        case 403, 429:
+            if kod == 429 || y?.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" { throw Sorun("GitHub'a bu saat içinde çok istek gitti. Biraz sonra yeniden dene.") }
+            throw Sorun("GitHub \(depo) deposuna izin vermedi. Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
         default: throw GeciciHata(kod: kod)
         }
     }
-    private struct YokHatasi: LocalizedError { let depo: String; var errorDescription: String? { "GitHub \(depo) deposunda bunu bulamadı (404). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı." } }
-    private struct GeciciHata: LocalizedError { let kod: Int; var errorDescription: String? { "GitHub yanıt vermedi (\(kod))." } }
+    struct YokHatasi: LocalizedError { let depo: String; var errorDescription: String? { "GitHub \(depo) deposunda bunu bulamadı (404). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı." } }
+    struct GeciciHata: LocalizedError { let kod: Int; var errorDescription: String? { "GitHub yanıt vermedi (\(kod))." } }
     /// Başka depolardan okuma (zipa-derle dışı)
-    func al(_ adres: String) async throws -> Data {
-        do { return try await istek("GET", adres).0 } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
+    func al(_ adres: String, kabul: String = "application/vnd.github+json") async throws -> Data {
+        do { return try await istek("GET", adres, kabul: kabul).0 } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
     }
+    /// Yönlendirmeyi izlemeden gittiği adresi verir
+    func yonlenen(_ adres: String) async throws -> URL? {
+        final class Dur: NSObject, URLSessionTaskDelegate { func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection y: HTTPURLResponse, newRequest r: URLRequest) async -> URLRequest? { nil } }
+        let (_, y) = try await URLSession.shared.data(for: try hazirla("GET", adres, kabul: "application/vnd.github+json"), delegate: Dur())
+        guard let h = y as? HTTPURLResponse, (300..<400).contains(h.statusCode) else { _ = try kodDenetle(y); return nil }
+        return h.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0) }
+    }
+    /// Zipa'nın depoya yazdığı istekler (kod yükleme)
+    func yaz(_ yontem: String, _ adres: String, _ g: [String: Any]) async throws -> [String: Any] { json(try await istek(yontem, adres, govde: try veri(g)).0) }
     func dosyaAl(_ adres: String) async throws -> URL {
         do { return try await indir(adres, kabul: "application/vnd.github+json") } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
     }
@@ -152,6 +165,7 @@ struct MacBaglantisi: Sendable {
                 case "derleniyor": await durum("Mac derliyor…")
                 case "anahtar-yok": throw Sorun("Kilit anahtarı GitHub'a eklenmemiş. Mac ayarlarındaki 1. adımı yap.")
                 case "anahtar-yanlis": throw Sorun("GitHub'daki kilit anahtarı bu telefondakiyle aynı değil. Mac ayarlarından yeniden ekle.")
+                case "kod-yok": throw Sorun("GitHub kodu Mac'e veremedi. İndirme adresinin süresi dolmuş olabilir, yeniden dene.")
                 case "iptal": throw Sorun("GitHub şu an boş Mac bulamadı. Biraz sonra yeniden dene.")
                 case "durdu": throw Sorun("Mac'teki iş yarıda kaldı. Yeniden dene.")
                 default: break

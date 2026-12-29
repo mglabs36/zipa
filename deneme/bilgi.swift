@@ -34,5 +34,25 @@ dogru(Bitis.secilen([gun(-5), gun(-2)], simdi: gun(0)) == gun(-2) && Bitis.secil
 dogru(Bitis.github(baslik: nil, kod: 200, sunucu: "api.github.com") == .sil, "süresiz anahtarda eski tarih kaldı")
 dogru(Bitis.github(baslik: nil, kod: 401, sunucu: "api.github.com") == .ayni && Bitis.github(baslik: nil, kod: 200, sunucu: "uploads.github.com") == .ayni && Bitis.github(baslik: nil, kod: 200, sunucu: nil) == .ayni, "tarih yanlış yerde silindi")
 for s in ["2027-01-15 08:00:00 UTC", "2027-01-15 11:00:00 +0300"] { dogru(Bitis.github(baslik: s, kod: 200, sunucu: "api.github.com") == .yeni(gun(0)), "tarih okunamadı: \(s)") }
+// Depo ağacı
+dogru(DepoAgaci.ozet(Data("merhaba\n".utf8)) == "e995d8e1c89654fd0a6453c2da61fb6e9da262e6", "git özeti")
+let dk = gecici.appendingPathComponent("depo"); try FileManager.default.createDirectory(at: dk.appendingPathComponent("alt"), withIntermediateDirectories: true)
+func yz(_ y: String, _ m: String) throws { try Data(m.utf8).write(to: dk.appendingPathComponent(y)) }
+try yz("a.txt", "merhaba\n"); try yz("alt/ş.txt", "crlf\r\n"); try yz("bos.bin", ""); try yz("yer.png", "")
+let tj: [String: Any] = ["truncated": false, "tree": [["type": "blob", "path": "a.txt", "sha": "e995d8e1c89654fd0a6453c2da61fb6e9da262e6", "mode": "100644", "size": 8], ["type": "blob", "path": "alt/ş.txt", "sha": "x", "mode": "100644", "size": 5], ["type": "blob", "path": "bos.bin", "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "mode": "100644", "size": 0], ["type": "blob", "path": "yer.png", "sha": "y", "mode": "100644", "size": 99], ["type": "blob", "path": "bag", "sha": "z", "mode": "120000", "size": 3], ["type": "blob", "path": "../kac", "sha": "z", "mode": "100644", "size": 3], ["type": "tree", "path": "alt"]]]
+var ag = DepoAgaci.oku(tj, sha: "s")!; dogru(ag.dosyalar.count == 4 && DepoAgaci.oku(["truncated": true, "tree": []], sha: "s") == nil, "ağaç okuma")
+ag.dosyalar["yer.png"]!.bos = true; ag.esitle(dk); dogru(ag.degisenler(dk) == [], "yeni inen depo değişmiş sayıldı: \(ag.degisenler(dk))")
+try yz("a.txt", "merhabA\n"); try yz("yeni.txt", "1"); dogru(ag.degisenler(dk) == ["a.txt", "yeni.txt"], "değişen dosyalar: \(ag.degisenler(dk))")
+func agac(_ l: [String]) -> DepoAgaci { DepoAgaci(sha: "s", dosyalar: Dictionary(uniqueKeysWithValues: l.map { ($0, DepoAgaci.Dosya(sha: "s", mod: "100644", boy: 10)) })) }
+dogru(agac(["ios/A.xcodeproj/project.pbxproj", "package.json", "x/project.yml"]).surumDosyasi() == "package.json" && agac(["project.godot", "export_presets.cfg"]).surumDosyasi() == "export_presets.cfg" && agac(["A.xcodeproj/project.pbxproj", "package.json"]).surumDosyasi() == "A.xcodeproj/project.pbxproj", "sürüm dosyası")
+for (y, m, v) in [("project.yml", "    MARKETING_VERSION: \"2.6.0\"", "2.6.0"), ("a/project.pbxproj", "MARKETING_VERSION = 1.4;", "1.4"), ("project.godot", "config/version=\"2.0\"", "2.0"), ("pubspec.yaml", "name: a\nversion: 1.2.3+4", "1.2.3"), ("package.json", "{\"version\": \"2.2.0\"}", "2.2.0")] { dogru(DepoAgaci.surum(y, m) == v, "sürüm \(y)") }
+dogru(DepoAgaci.klasordenSha("mglabs36-mg-bilge-d9e881f/x") == "d9e881f" && DepoAgaci.klasordenSha("Benim-Projem") == nil, "klasörden işlem")
+let gr = Set(agac(["project.godot", "a.gd", "v/simge.png", "x.swift", "export_presets.cfg"]).gerekliler()!); dogru(gr == ["project.godot", "v/simge.png", "export_presets.cfg"], "gerekli dosyalar \(gr)")
+// Hata açıklamaları
+for (h, b) in [("a.swift:3:1: error: cannot find 'Foo' in scope", "Foo"), ("error: No such module 'Alamofire'", "Alamofire"), ("ld: framework 'Abc' not found", "Abc"), ("npm error code ERESOLVE", "npm"), ("error: 'x' is only available in iOS 18.0 or newer", "18.0"), ("SCRIPT ERROR: Parse Error: Expected end of file", "Expected end")] { let l = HataAciklama.bul(h); dogru(l.first?.contains(b) == true && !l[0].contains("$"), "açıklama: \(h) \(l)") }
+dogru(HataAciklama.bul("her şey yolunda") == [], "gereksiz açıklama")
+// Yükleme kuralları: anahtar içeren dosya geçmez
+for (y, m, g) in [("a/AuthKey_X.p8", "", true), (".env", "", true), (".env.example", "", false), ("a.swift", "let t = \"github_pat_" + String(repeating: "a", count: 40) + "\"", true), ("k.txt", "-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEG", true), ("a.swift", "yaz github_pat_… buraya", false)] { dogru(YuklemeKurali.gizli(y, Data(m.utf8)) == g, "gizli dosya: \(y)") }
+dogru(YuklemeKurali.artik("node_modules/a/b.js") && !YuklemeKurali.artik("a/Pods.swift"), "artık klasör")
 _ = try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)
 print("Info.plist birleştirme tamam: \(p.count) anahtar")

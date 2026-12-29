@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ZipaApp: App {
+    @UIApplicationDelegateAdaptor(Haberci.self) private var haberci
     var body: some Scene {
         WindowGroup { AnaEkran().tint(.zipaTuruncu) }
     }

@@ -34,6 +34,22 @@ struct Proje: Identifiable {
         guard let d = bilgi["kaynakDepo"] as? [String: String], let a = d["depo"], let b = d["dal"] else { return nil }
         return GitHubKaynagi(depo: a, dal: b)
     }
+    /// Koddaki son işlemin numarası (eski projelerde klasör adındaki kısa hâli)
+    var sha: String? { (bilgi["kaynakDepo"] as? [String: String]).flatMap { $0["sha"] ?? DepoAgaci.klasordenSha(yazi("kok")) } }
+    /// Büyük depo: telefonda yalnızca gerekli dosyalar var, kod derlenirken GitHub'dan alınır
+    var hafif: Bool { bilgi["hafif"] != nil }
+    /// Dosyaları Zipa'da değiştirildi, henüz GitHub'a yüklenmedi
+    var yerelDegisti: Bool { get { bilgi["yerelDegisti"] != nil } set { bilgi["yerelDegisti"] = newValue ? "1" : nil } }
+    var silinenler: [String] { get { liste("silinen") } set { bilgi["silinen"] = newValue.isEmpty ? nil : newValue } }
+    var agac: DepoAgaci? { DepoAgaci.yukle(klasor) }
+    /// Zip tek bir klasörle geldiyse projenin (ve deponun) kökü odur
+    var depoKokuAdi: String {
+        if let k = bilgi["depoKoku"] as? String { return k }
+        let k = klasor.appendingPathComponent("kaynak"), l = ((try? FileManager.default.contentsOfDirectory(atPath: k.path)) ?? []).filter { $0 != ".DS_Store" && $0 != "__MACOSX" }
+        var b: ObjCBool = false
+        return l.count == 1 && FileManager.default.fileExists(atPath: k.appendingPathComponent(l[0]).path, isDirectory: &b) && b.boolValue ? l[0] : ""
+    }
+    var depoKoku: URL { let k = klasor.appendingPathComponent("kaynak", isDirectory: true), a = depoKokuAdi; return a.isEmpty ? k : k.appendingPathComponent(a, isDirectory: true) }
     var enDusuk: String { ProjeBilgi.enDusuk(yazi("enDusuk")) }
     var modul: String { yazi("modul") }
     var swift: String { String(yazi("swift").prefix(1)) }
@@ -84,54 +100,115 @@ final class ProjeDeposu: ObservableObject {
     }
     func sil(_ p: Proje) { try? FileManager.default.removeItem(at: p.klasor); Derleyici.unut(p.id); yenile() }
 
-    func gitHubdanAl(_ k: GitHubKaynagi, _ m: MacHesabi) async {
-        hata = ""; aciliyor = true
-        do { let u = try await MacBaglantisi(m).zipIndir(k); await ekleVeAc(u, kaynak: k, sil: true) } catch { aciliyor = false; hata = error.localizedDescription }
+    /// derle: kod gelince sürüm artırılır ve derleme kendiliğinden başlar
+    func gitHubdanAl(_ k: GitHubKaynagi, _ m: MacHesabi, derle: Bool = false) async {
+        hata = ""; aciliyor = true; defer { aciliyor = false }
+        do {
+            let id = try await gitHubdanKur(k, MacBaglantisi(m), artir: derle)
+            if derle { derlenecek = id }
+            acilacak = id
+        } catch { hata = error.localizedDescription }
     }
+    private struct TamGerekli: Error {}
+    private func gitHubdanKur(_ k: GitHubKaynagi, _ b: MacBaglantisi, artir: Bool) async throws -> String {
+        let sha = try await b.sonSha(k), agac = try? await b.agac(k.depo, sha)
+        // Büyük depo telefona hiç inmez; tanınamazsa ya da telefonda derlenecekse tamamı alınır
+        if let agac, agac.toplam > MacBaglantisi.buyuk {
+            let g = MacBaglantisi.gecici(); defer { try? FileManager.default.removeItem(at: g) }
+            if let hafif = try? await b.hafifIndir(k, agac, g), let id = try? await kur(ad: k.ad, kaynak: k, sha: sha, agac: hafif, hafif: true, artir: artir, doldur: { u in
+                for x in try FileManager.default.contentsOfDirectory(at: g, includingPropertiesForKeys: nil) { try FileManager.default.moveItem(at: x, to: u.appendingPathComponent(x.lastPathComponent)) }
+                return try Self.coz(zipa_proje_oku(u.path))
+            }) { return id }
+        }
+        let zip = try await b.zipIndir(k.depo, sha); defer { try? FileManager.default.removeItem(at: zip) }
+        return try await kur(ad: k.ad, kaynak: k, sha: sha, agac: agac, hafif: false, artir: artir) { u in try Self.coz(zipa_proje_ac(zip.path, u.path)) }
+    }
+    nonisolated static func coz(_ c: UnsafeMutablePointer<CChar>?) throws -> [String: Any] {
+        defer { zipa_birak(c) }
+        guard let c, let b = (try? JSONSerialization.jsonObject(with: Data(bytes: c, count: strlen(c)))) as? [String: Any] else { throw Sorun("Proje okunamadı.") }
+        if let h = b["hata"] as? String { throw Sorun(h) }
+        return b
+    }
+
+    /// GitHub'da daha yeni kod olan projeler
+    @Published private(set) var yeniKod: Set<String> = []
+    private var sonBakis = Date.distantPast
+    func yeniKodaBak(_ m: MacHesabi) async {
+        guard Date().timeIntervalSince(sonBakis) > 60 else { return }; sonBakis = Date()
+        let b = MacBaglantisi(m); var s = Set<String>()
+        for p in projeler { if let k = p.depo, let e = p.sha, let y = try? await b.sonSha(k), !y.hasPrefix(e) { s.insert(p.id) } }
+        yeniKod = s
+    }
+    /// Dosyaları değişen, tarifi tazelenecek projeler
+    var okunacak = Set<String>()
+    func yeniKlasor(ad: String, kimlik: String, doldur: @escaping (URL) throws -> [String: Any]) async throws -> String {
+        let id = try await kur(ad: ad, kaynak: nil, sha: nil, agac: nil, hafif: false, artir: false, yepyeni: true, doldur: doldur)
+        if var p = projeler.first(where: { $0.id == id }) { if p.ad != ad { p.ad = ad }; if p.kimlik != kimlik { p.kimlik = kimlik }; p.yerelDegisti = true; kaydet(p) }
+        return id
+    }
+    /// Açılınca kendiliğinden derlenecek proje
+    var derlenecek: String?
+
     /// Sonucu ekrana taşıyan ekleme: hata listede görünür, başarılıysa proje açılır
-    func ekleVeAc(_ zip: URL, kaynak: GitHubKaynagi? = nil, sil: Bool = false) async {
+    func ekleVeAc(_ zip: URL, sil: Bool = false) async {
         hata = ""
-        do { acilacak = try await ekle(zip, kaynak: kaynak) } catch { hata = error.localizedDescription }
+        do { acilacak = try await ekle(zip) } catch { hata = error.localizedDescription }
         if sil { try? FileManager.default.removeItem(at: zip) }
     }
 
-    /// Zip'i açar, projeyi çevirir ve listeye ekler. Aynı proje yeniden gelirse kaynakları yenilenir, seçilen ad ve kimlik korunur.
-    func ekle(_ zip: URL, kaynak nereden: GitHubKaynagi? = nil) async throws -> String {
+    /// Zip'i açar, projeyi çevirir ve listeye ekler
+    func ekle(_ zip: URL) async throws -> String {
         aciliyor = true; defer { aciliyor = false }
-        let eskiler = projeler
-        let id = try await Task.detached(priority: .userInitiated) { () throws -> String in
-            let fm = FileManager.default, izin = zip.startAccessingSecurityScopedResource()
-            defer { if izin { zip.stopAccessingSecurityScopedResource() } }
+        return try await kur(ad: zip.deletingPathExtension().lastPathComponent, kaynak: nil, sha: nil, agac: nil, hafif: false, artir: false) { u in
+            let izin = zip.startAccessingSecurityScopedResource(); defer { if izin { zip.stopAccessingSecurityScopedResource() } }
+            var okuma: NSError?, c: UnsafeMutablePointer<CChar>?
+            NSFileCoordinator().coordinate(readingItemAt: zip, options: .withoutChanges, error: &okuma) { z in c = zipa_proje_ac(z.path, u.path) }
+            if let okuma { throw okuma }
+            return try Self.coz(c)
+        }
+    }
+
+    /// Aynı proje yeniden gelirse kaynakları yenilenir; seçilen ad, kimlik ve önceki derlemeler korunur.
+    private func kur(ad zipAdi: String, kaynak nereden: GitHubKaynagi?, sha: String?, agac: DepoAgaci?, hafif: Bool, artir: Bool, yepyeni: Bool = false, doldur: @escaping (URL) throws -> [String: Any]) async throws -> String {
+        let eskiler = projeler, derlenen = Dictionary(uniqueKeysWithValues: eskiler.compactMap { p in Derleyici.sonSurum(p.id).map { (p.id, $0) } })
+        let (id, eski) = try await Task.detached(priority: .userInitiated) { () throws -> (String, String?) in
+            let fm = FileManager.default
             try fm.createDirectory(at: Self.kok, withIntermediateDirectories: true)
             let yeni = Self.kok.appendingPathComponent(UUID().uuidString, isDirectory: true), kaynak = yeni.appendingPathComponent("kaynak", isDirectory: true)
             do {
                 try fm.createDirectory(at: kaynak, withIntermediateDirectories: true)
-                var okuma: NSError?, c: UnsafeMutablePointer<CChar>?
-                NSFileCoordinator().coordinate(readingItemAt: zip, options: .withoutChanges, error: &okuma) { u in c = zipa_proje_ac(u.path, kaynak.path) }
-                if let okuma { throw okuma }
-                defer { zipa_birak(c) }
-                guard let c, var b = (try? JSONSerialization.jsonObject(with: Data(bytes: c, count: strlen(c)))) as? [String: Any] else { throw Sorun("Proje okunamadı.") }
-                if let h = b["hata"] as? String { throw Sorun(h) }
+                var b = try doldur(kaynak)
                 if let n = nereden {
-                    b["kaynakDepo"] = ["depo": n.depo, "dal": n.dal]
+                    b["kaynakDepo"] = ["depo": n.depo, "dal": n.dal, "sha": sha ?? ""]
                     if b["tur"] as? String == "Kaynak klasörü" { b["ad"] = n.ad } // zip'in klasör adı her seferinde değişir
-                } else if b["tur"] as? String == "Kaynak klasörü", b["kok"] as? String == "." { b["ad"] = zip.deletingPathExtension().lastPathComponent } // üst klasörü olmayan zip
+                } else if b["tur"] as? String == "Kaynak klasörü", b["kok"] as? String == "." { b["ad"] = zipAdi } // üst klasörü olmayan zip
                 let tahmin = b["tahmin"] as? [String] ?? []
-                if tahmin.contains("ad") { b["ad"] = nereden?.ad ?? (b["kok"] as? String == "." ? zip.deletingPathExtension().lastPathComponent : b["ad"]) }
+                if tahmin.contains("ad") { b["ad"] = nereden?.ad ?? (b["kok"] as? String == "." ? zipAdi : b["ad"]) }
                 if tahmin.contains("kimlik") { b["kimlik"] = ProjeBilgi.kimlikOner(b["ad"] as? String ?? "") }
-                let ayni = eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
-                if let e = ayni { for k in ["secilenAd", "secilenKimlik", "guncelleme"] { b[k] = e.bilgi[k] } }
-                // Projede Bundle ID yoksa ilk önerilen kalır; değişirse telefonda ikinci bir uygulama olurdu
-                if tahmin.contains("kimlik"), let k = ayni?.bilgi["kimlik"] as? String, !k.isEmpty { b["kimlik"] = k }
+                let ayni = yepyeni ? nil : eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
+                if let e = ayni { Self.koru(e.bilgi, &b) }
                 // Yeni kodun sürümü daha ilerideyse o kullanılır
                 if let s = ayni?.bilgi["secilenSurum"] as? String, s.compare(b["surum"] as? String ?? "0", options: .numeric) == .orderedDescending { b["secilenSurum"] = s }
-                try Self.yaz(Proje(klasor: yeni, bilgi: b))
-                if let e = ayni { try? fm.removeItem(at: e.klasor); Task { @MainActor in Derleyici.unut(e.id) } }
-                return yeni.lastPathComponent
+                if hafif { b["hafif"] = "1" }
+                var p = Proje(klasor: yeni, bilgi: b)
+                if hafif, !p.macGerekli || p.engelli { throw TamGerekli() }
+                if artir, let e = ayni, let s = derlenen[e.id], p.surum.compare(s, options: .numeric) != .orderedDescending { p.surum = Proje.sonraki(s) }
+                if var a = agac { if !hafif { a.esitle(p.depoKoku) }; try a.kaydet(yeni) }
+                p.bilgi["depoKoku"] = p.depoKokuAdi // kökte tek klasör kalsa da değişmesin
+                try Self.yaz(p)
+                if let e = ayni { try? fm.removeItem(at: e.klasor) }
+                return (yeni.lastPathComponent, ayni?.id)
             } catch { try? fm.removeItem(at: yeni); throw error }
         }.value
+        if let eski { Derleyici.tasi(eski, id) }
         yenile()
         return id
+    }
+    /// Kullanıcının Zipa'da seçtikleri yeni tarife geçer
+    nonisolated private static func koru(_ e: [String: Any], _ b: inout [String: Any]) {
+        for k in ["secilenAd", "secilenKimlik", "guncelleme"] { b[k] = e[k] }
+        // Projede Bundle ID yoksa ilk önerilen kalır; değişirse telefonda ikinci bir uygulama olurdu
+        if (b["tahmin"] as? [String] ?? []).contains("kimlik"), let k = e["kimlik"] as? String, !k.isEmpty { b["kimlik"] = k }
     }
     nonisolated private static func yaz(_ p: Proje) throws { try JSONSerialization.data(withJSONObject: p.bilgi, options: [.prettyPrinted, .sortedKeys]).write(to: p.klasor.appendingPathComponent("zipa.json"), options: .atomic) }
 }

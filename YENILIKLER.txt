@@ -1,1 +1,1 @@
-Godot 4 oyunları artık derleniyor. Büyük projeler daha az bellekle, yüzdesi görünerek gönderiliyor.
+Büyük projeler telefondan geçmeden GitHub'dan derlenir. Zipa içinde proje oluşturup düzenleyebilir, GitHub'a yükleyebilirsin. Derleme bitince bildirim, yeni kod işareti, önceki sürümlere dönme ve Türkçe hata açıklamaları eklendi.

@@ -16,6 +16,7 @@ typedef struct {
 } ZipaImza;
 /// Zip'i klasöre açar, içindeki projeyi tanır ve Zipa tarifini JSON olarak döner. Sorun varsa JSON'da "hata" alanı bulunur.
 char *zipa_proje_ac(const char *zip, const char *klasor);
+char *zipa_proje_oku(const char *klasor);
 /// Program ve Info.plist'ten IPA yapar. dosyalar: satır satır "uygulamadaki yer<TAB>dosya yolu" (NULL olabilir). imza NULL ise IPA imzasız olur. Hata varsa metni döner (zipa_birak ile bırakılır), yoksa NULL.
 char *zipa_paketle(const char *program, const char *infoPlist, const char *dosyalar, const ZipaImza *imza, const char *ipa);
 /// Mac'te derlenmiş .app klasörünü IPA yapar. tarif: [{"yer","program","kimlik","ana","profil","yetkiler"}], içteki parça önce. imza NULL ise imzaya dokunmaz.

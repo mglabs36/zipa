@@ -19,7 +19,9 @@ struct AnaEkran: View {
             TelefonlarSekmesi(imza: imza).tabItem { Label("Telefonlar", systemImage: "iphone") }.tag(2)
             AyarlarEkrani(imza: imza, mac: .ortak, guncelleme: guncelleme).tabItem { Label("Ayarlar", systemImage: "gearshape.fill") }.badge((guncelleme.yeni == nil ? 0 : 1) + uyarilar.count).tag(3)
         }
-        .task(id: evre) { if evre == .active { await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil() } } }
+        .task(id: evre) { if evre == .active { await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil(); await depo.yeniKodaBak(m) } } }
+        .onChange(of: evre) { e in if e == .background { Haberci.ortak?.arkaPlanda() } else if e == .active { Haberci.ortak?.onde() } }
+        .onAppear { Haberci.acilacak = { id in sekme = 0; depo.acilacak = id } }
         // Paylaş menüsünden ya da Dosyalar'dan gönderilen zip
         .onOpenURL { u in guard u.isFileURL else { return }; sekme = 0; Task { await depo.ekleVeAc(u, sil: u.path.contains("/Inbox/")) } }
     }
@@ -33,6 +35,7 @@ struct ProjelerEkrani: View {
     @ObservedObject var mac: MacDeposu
     let uyarilar: [Sureler.Uyari]
     @State private var github = false
+    @State private var yeni = false
     @State private var yol: [String] = []
     @State private var seciliyor = false
     @State private var silinecek: Proje?
@@ -51,20 +54,23 @@ struct ProjelerEkrani: View {
                         Text("Zipa projeyi açar, derler, imzalar ve telefonuna kurar.").foregroundStyle(.secondary)
                         Button { sec() } label: { Label("Zip dosyası seç", systemImage: "doc.zipper").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).fontWeight(.semibold).controlSize(.large)
                         Button { github = true } label: { Label("GitHub'dan al", systemImage: "arrow.down.circle").frame(maxWidth: .infinity) }.buttonStyle(.bordered).fontWeight(.semibold).controlSize(.large)
+                        Button { yeni = true } label: { Label("Yeni proje", systemImage: "plus.square").frame(maxWidth: .infinity) }.buttonStyle(.bordered).fontWeight(.semibold).controlSize(.large)
                     }
                     .padding(.vertical, 10)
                 } else {
                     ForEach(depo.projeler) { p in
-                        NavigationLink(value: p.id) { ProjeSatiri(proje: p, derleyici: .icin(p)) }
+                        NavigationLink(value: p.id) { ProjeSatiri(proje: p, derleyici: .icin(p), yeniKod: depo.yeniKod.contains(p.id)) }
                             .contextMenu { Button(role: .destructive) { silinecek = p } label: { Label("Projeyi sil", systemImage: "trash") } }
                     }
                     .onDelete { i in silinecek = i.first.map { depo.projeler[$0] } }
                 }
             }
             .navigationTitle("Projeler")
+            .refreshable { if let m = mac.hesap { await depo.yeniKodaBak(m) } }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
+                        Button { yeni = true } label: { Label("Yeni proje", systemImage: "plus.square") }
                         Button { sec() } label: { Label("Zip dosyası ekle", systemImage: "doc.zipper") }
                         Button { github = true } label: { Label("GitHub'dan al", systemImage: "arrow.down.circle") }
                         Button { yol = [DenemeEkrani.kimlik] } label: { Label("Tek dosya kod yaz", systemImage: "chevron.left.forwardslash.chevron.right") }
@@ -72,7 +78,9 @@ struct ProjelerEkrani: View {
                 }
             }
             .navigationDestination(for: String.self) { k in
-                if k == DenemeEkrani.kimlik { DenemeEkrani(imza: imza) }
+                let p = k.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+                if p.count == 3 { if p[0] == "dosyalar" { DosyalarEkrani(depo: depo, id: p[1], alt: p[2]) } else { DosyaEkrani(depo: depo, id: p[1], yol: p[2]) } }
+                else if k == DenemeEkrani.kimlik { DenemeEkrani(imza: imza) }
                 else if let p = depo.projeler.first(where: { $0.id == k }) { ProjeEkrani(proje: p, depo: depo, imza: imza) }
             }
             .fileImporter(isPresented: $seciliyor, allowedContentTypes: [.zip]) { s in
@@ -82,10 +90,11 @@ struct ProjelerEkrani: View {
                 }
             }
             .onChange(of: depo.acilacak) { a in if let a { yol = [a]; depo.acilacak = nil } }
+            .sheet(isPresented: $yeni) { YeniProjeEkrani(depo: depo) }
             .sheet(isPresented: $github) { if let h = mac.hesap { GitHubEkrani(hesap: h) { k in Task { await depo.gitHubdanAl(k, h) } } } else { MacEkrani(depo: mac) } }
             .confirmationDialog("\(silinecek?.ad ?? "Proje") silinsin mi?", isPresented: Binding(get: { silinecek != nil }, set: { if !$0 { silinecek = nil } }), titleVisibility: .visible) {
                 Button("Projeyi sil", role: .destructive) { if let p = silinecek { depo.sil(p) }; silinecek = nil }
-            } message: { Text("Zipa'daki kopyası silinir. Zip dosyan yerinde kalır.") }
+            } message: { Text(silinecek.map(ProjeEkrani.silmeNotu) ?? "") }
         }
     }
     private func sec() { depo.hata = ""; seciliyor = true }
@@ -94,6 +103,7 @@ struct ProjelerEkrani: View {
 private struct ProjeSatiri: View {
     let proje: Proje
     @ObservedObject var derleyici: Derleyici
+    let yeniKod: Bool
     var body: some View {
         HStack(spacing: 14) {
             UygulamaSimgesi(dosya: proje.simge, boy: 52)
@@ -101,6 +111,7 @@ private struct ProjeSatiri: View {
                 Text(proje.ad).font(.headline)
                 Text(durum).font(.subheadline).foregroundStyle(derleyici.durum == .hata ? Color.red : .secondary).lineLimit(1)
             }
+            if yeniKod { Spacer(minLength: 4); Text("Yeni kod").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).foregroundStyle(.white).background(Color.zipaTuruncu, in: Capsule()) }
         }
         .padding(.vertical, 4)
     }
@@ -123,6 +134,7 @@ struct AyarlarEkrani: View {
     @State private var imzaAcik = false
     @State private var macAcik = false
     @AppStorage("sureBildirimi") private var bildir = false
+    @AppStorage("derlemeBildirimi") private var derlemeBildir = true
 
     var body: some View {
         NavigationStack {
@@ -133,6 +145,9 @@ struct AyarlarEkrani: View {
                     satir("Mac'te derleme", "desktopcomputer", mac.hesap != nil, Sureler.github) { macAcik = true }
                 } footer: { Text("Anahtarların yalnızca bu telefonun Keychain'inde durur.") }
                 Section {
+                    Toggle("Derleme bitince haber ver", isOn: $derlemeBildir)
+                } footer: { Text("Zipa kapalıyken GitHub'daki Mac işi bitirirse bildirim gelir. iOS yüzünden birkaç dakika gecikebilir. Zipa'yı uygulama değiştiriciden yukarı atarsan gelmez.") }
+                Section {
                     Toggle("Süre bitmeden haber ver", isOn: $bildir)
                 } footer: { Text("Apple imzan ya da GitHub anahtarın bitmeden 30 gün önce bildirim gelir.") }
                 Section {
@@ -141,6 +156,7 @@ struct AyarlarEkrani: View {
                 }
             }
             .navigationTitle("Ayarlar")
+            .onChange(of: derlemeBildir) { a in if a { Haberci.izinIste() } }
             .onChange(of: bildir) { acik in
                 Task {
                     if acik, (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) != true { bildir = false }
@@ -258,8 +274,9 @@ struct SonucAlani: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: derleyici.durum == .hata ? 180 : derleyici.gunluk.filter { $0 == "\n" }.count > 1 ? 90 : 40)
+                .frame(maxHeight: derleyici.durum == .hata ? (derleyici.aciklama.isEmpty ? 180 : 110) : derleyici.gunluk.filter { $0 == "\n" }.count > 1 ? 90 : 40)
             }
+            if !derleyici.aciklama.isEmpty { HataAciklamalari(liste: derleyici.aciklama).foregroundStyle(.white).background(Color.zipaMor, in: RoundedRectangle(cornerRadius: 12)) }
             if (derleyici.durum == .imzaBekliyor || derleyici.imzadaTakildi) && derleyici.durum != .calisiyor { ImzaSorusu(imza: imza) { derleyici.imzaSec($0) } }
             HStack(spacing: 12) {
                 Button {

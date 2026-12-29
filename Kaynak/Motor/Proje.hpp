@@ -268,4 +268,8 @@ inline std::string zipProje(const std::string &zip, const std::string &klasor) {
     catch (...) { d = Deger(); d.koy("hata", "Proje okunurken beklenmeyen bir sorun çıktı. Zip bozuk olabilir."); }
     return json(d);
 }
+/// Açılmış klasörü yeniden okur (Zipa'da düzenlenen ya da oluşturulan proje)
+inline std::string klasorProje(const std::string &klasor) {
+    try { return json(ProjeCevirici::cevir(klasor)); } catch (...) { Deger d; d.koy("hata", "Proje okunurken beklenmeyen bir sorun çıktı."); return json(d); }
+}
 }

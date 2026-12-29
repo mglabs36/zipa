@@ -60,6 +60,7 @@ extern "C" char *zipa_hazir_paketle(const char *uygulama, const char *tarif, con
 extern "C" char *zipa_ac(const char *zip, const char *klasor) {
     try { const std::string h = zipAc(zip, klasor); return h.empty() ? nullptr : strdup(h.c_str()); } catch (...) { return strdup("Zip açılırken beklenmeyen bir sorun çıktı."); }
 }
+extern "C" char *zipa_proje_oku(const char *klasor) { return strdup(klasorProje(klasor).c_str()); }
 extern "C" char *zipa_proje_ac(const char *zip, const char *klasor) { return strdup(zipProje(zip, klasor).c_str()); }
 extern "C" void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc) { Rsa r = rsaTuret(ozel, acik); memcpy(sonuc, r.n.data(), 256); memcpy(sonuc + 256, r.d.data(), 256); }
 extern "C" size_t zipa_sertifika_istegi(const uint8_t *anahtar, uint8_t *sonuc) { Veri v = sertifikaIstegi(anahtarOku(anahtar), "MGLabs"); if (v.size() > 2048) return 0; memcpy(sonuc, v.data(), v.size()); return v.size(); }

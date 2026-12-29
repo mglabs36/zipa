@@ -46,7 +46,8 @@ struct DurumPaneli: View {
         VStack(alignment: .leading, spacing: 14) {
             Fermuar(ilerleme: derleyici.ilerleme).animation(sakin ? nil : .easeInOut(duration: 0.9), value: derleyici.ilerleme)
             if derleyici.durum == .hata {
-                ScrollView { yazi(derleyici.gunluk).font(.system(.footnote, design: .monospaced)) }.frame(maxHeight: 260)
+                ScrollView { yazi(derleyici.gunluk).font(.system(.footnote, design: .monospaced)) }.frame(maxHeight: derleyici.aciklama.isEmpty ? 260 : 170)
+                if !derleyici.aciklama.isEmpty { HataAciklamalari(liste: derleyici.aciklama) }
             } else { yazi(yerine ?? (derleyici.durum == .bekliyor ? bos : derleyici.gunluk)).font(.subheadline) }
         }
         .foregroundStyle(.white)
@@ -72,5 +73,16 @@ struct UygulamaSimgesi: View {
     private var resim: UIImage? {
         if let veri { return UIImage(data: veri) }
         return dosya.flatMap { UIImage(contentsOfFile: $0.path)?.preparingThumbnail(of: CGSize(width: boy * 3, height: boy * 3)) }
+    }
+}
+
+struct HataAciklamalari: View {
+    let liste: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Ne yapmalı?", systemImage: "lightbulb.fill").font(.subheadline.bold())
+            ForEach(liste, id: \.self) { Text((try? AttributedString(markdown: $0, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString($0)).font(.footnote).frame(maxWidth: .infinity, alignment: .leading) }
+        }
+        .padding(12).background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
     }
 }

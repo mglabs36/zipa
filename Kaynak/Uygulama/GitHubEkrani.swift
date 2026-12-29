@@ -2,7 +2,7 @@ import SwiftUI
 
 struct GitHubKaynagi: Hashable, Sendable { let depo: String, dal: String; var ad: String { String(depo.split(separator: "/").last ?? "") } }
 struct GitHubDeposu: Identifiable, Hashable, Sendable { let id: String, gizli: Bool, tarih: Date?, varsayilan: String; var ad: String { String(id.split(separator: "/").last ?? "") } }
-struct GitHubDali: Identifiable, Hashable, Sendable { let id: String; var tarih: Date?, not: String }
+struct GitHubDali: Identifiable, Hashable, Sendable { let id: String, sha: String; var tarih: Date?, not: String }
 
 /// Zip indirmeden GitHub'daki depodan proje alma
 struct GitHubEkrani: View {
@@ -45,6 +45,7 @@ private struct DalEkrani: View {
     let hesap: MacHesabi, depo: GitHubDeposu
     let sec: (String) -> Void
     @State private var dallar: [GitHubDali]?
+    @State private var surumler: [String: String] = [:]
     @State private var hata = ""
     var body: some View {
         List {
@@ -54,16 +55,22 @@ private struct DalEkrani: View {
                     ForEach(dallar) { d in
                         Button { sec(d.id) } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                HStack { Text(d.id).foregroundStyle(Color.primary); if d.id == dallar.first?.id && dallar.count > 1 { Text("En yeni").font(.caption.bold()).foregroundStyle(Color.zipaTuruncu) } }
+                                HStack { Text(d.id).foregroundStyle(Color.primary); if d.id == dallar.first?.id && dallar.count > 1 { Text("En yeni").font(.caption.bold()).foregroundStyle(Color.zipaTuruncu) }; Spacer(minLength: 8); if let s = surumler[d.sha] { Text("sürüm \(s)").font(.subheadline.monospacedDigit()).foregroundStyle(Color.primary) } }
                                 if let t = d.tarih { Text("\(t.formatted(.relative(presentation: .named))): \(d.not)").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }
                         }
                     }
-                } header: { Text("Hangi dal?") } footer: { Text("Son değişen en üstte.") }
+                } header: { Text("Hangi dal?") } footer: { Text("Son değişen en üstte. Sağdaki, dalın içindeki kodun sürümüdür; dalın adı farklı olabilir.") }
             } else if hata.isEmpty { HStack(spacing: 10) { ProgressView(); Text("Dallar alınıyor…").foregroundStyle(.secondary) } }
         }
         .navigationTitle(depo.ad)
-        .task { do { dallar = try await MacBaglantisi(hesap).dallar(depo) } catch { hata = error.localizedDescription } }
+        .task {
+            let b = MacBaglantisi(hesap)
+            do { dallar = try await b.dallar(depo) } catch { hata = error.localizedDescription; return }
+            // Aynı işlemi gösteren dallar bir kez sorulur
+            var gorulen = Set<String>()
+            for s in (dallar ?? []).prefix(12).map(\.sha) where gorulen.insert(s).inserted { if Task.isCancelled { return }; if let v = await b.surum(depo.id, s) { surumler[s] = v } }
+        }
     }
 }
 
@@ -92,17 +99,11 @@ extension MacBaglantisi {
             for (a, s) in adlar.prefix(30) {
                 g.addTask {
                     let j = (try? await al(kok + "/commits/\(s)")).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }, c = j?["commit"] as? [String: Any]
-                    return GitHubDali(id: a, tarih: Self.tarih((c?["committer"] as? [String: Any])?["date"]), not: (c?["message"] as? String)?.split(separator: "\n").first.map(String.init) ?? "")
+                    return GitHubDali(id: a, sha: s, tarih: Self.tarih((c?["committer"] as? [String: Any])?["date"]), not: (c?["message"] as? String)?.split(separator: "\n").first.map(String.init) ?? "")
                 }
             }
             var l: [GitHubDali] = []; for await x in g { l.append(x) }
             return l.sorted { ($0.tarih ?? .distantPast) > ($1.tarih ?? .distantPast) }
         }
-    }
-    /// Dalın kodunu zip olarak indirir
-    func zipIndir(_ k: GitHubKaynagi) async throws -> URL {
-        let dal = k.dal.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? k.dal
-        let g = try await dosyaAl("https://api.github.com/repos/\(k.depo)/zipball/refs/heads/\(dal)"), u = g.appendingPathExtension("zip")
-        try FileManager.default.moveItem(at: g, to: u); return u
     }
 }

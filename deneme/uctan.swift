@@ -1,0 +1,84 @@
+// Zipa'nın gerçek kodunu Mac'te çalıştırır (Catalyst): depodan alma, düzenleme, yükleme, şablonlar. Kullanım: uctan <çıktı klasörü> <deneme dalı>
+import SwiftUI
+extension Color { static let zipaTuruncu = Color.orange }
+setvbuf(stdout, nil, _IONBF, 0)
+struct Yanlis: Error, CustomStringConvertible { let description: String }
+func dogru(_ d: Bool, _ ne: String) throws { print(d ? "  tamam: \(ne)" : "  YANLIŞ: \(ne)"); if !d { throw Yanlis(description: ne) } }
+func atmali(_ ne: String, _ is_: () async throws -> Void) async throws -> String { do { try await is_() } catch { print("  tamam, engellendi: \(ne): \(error.localizedDescription)"); return error.localizedDescription }; throw Yanlis(description: "engellenmedi: \(ne)") }
+let cikti = URL(fileURLWithPath: CommandLine.arguments[1]), dal = CommandLine.arguments[2]
+let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInfo.environment["GH_TOKEN"]!, anahtar: MacKilidi.yeniAnahtar())
+
+@MainActor func calis() async throws {
+    let b = MacBaglantisi(hesap), depo = ProjeDeposu()
+    for p in depo.projeler { depo.sil(p) }
+    func al(_ d: String, _ dal: String, derle: Bool = false) async throws -> Proje {
+        depo.acilacak = nil; await depo.gitHubdanAl(GitHubKaynagi(depo: d, dal: dal), hesap, derle: derle)
+        guard depo.hata.isEmpty, let i = depo.acilacak, let p = depo.projeler.first(where: { $0.id == i }) else { throw Yanlis(description: "\(d) alınamadı: \(depo.hata)") }
+        print("  \(p.ad), \(p.kimlik), sürüm \(p.surum), \(p.tur), hafif: \(p.hafif)"); return p
+    }
+    print("== Dal sürümleri")
+    let dallar = try await b.dallar(GitHubDeposu(id: "mglabs36/MG-Muzik", gizli: false, tarih: nil, varsayilan: "main"))
+    for (d, v) in [("surum-2.3", "2.6"), ("main", "2.1")] { let s = await b.surum("mglabs36/MG-Muzik", dallar.first { $0.id == d }!.sha) ?? "yok"; try dogru(s.hasPrefix(v), "\(d) → \(s)") }
+
+    print("== Depodan alma")
+    let yilan = try await al("mglabs36/3310-yilan-oyunu", "main"); try dogru(yilan.cerceveli && yilan.sha?.count == 40, "yılan oyunu")
+    if !yilan.hafif { try dogru(yilan.agac!.degisenler(yilan.depoKoku) == [], "yeni inen kodda değişiklik görünmüyor") }
+    // En büyük açık depo: tamamı inmeden tanınmalı
+    let muzik = try await al("mglabs36/MG-Muzik", "surum-2.3")
+    let agac = try await b.agac("mglabs36/MG-Muzik", muzik.sha!)!; print("  depo boyu \(agac.toplam >> 20) MB, telefonda \(try FileManager.default.subpathsOfDirectory(atPath: muzik.klasor.path).reduce(0) { $0 + (((try? FileManager.default.attributesOfItem(atPath: muzik.klasor.appendingPathComponent($1).path)[.size]) as? Int) ?? 0) } >> 10) KB")
+    try dogru(muzik.macGerekli && !muzik.engelli && muzik.agac!.degisenler(muzik.depoKoku) == [], "MG Müzik tanındı")
+    try (try await b.uzakPaket(muzik))!.write(to: cikti.appendingPathComponent("muzik.zip"))
+
+    print("== Zorla hafif alma (yılan)")
+    let g = MacBaglantisi.gecici(), k = GitHubKaynagi(depo: "mglabs36/3310-yilan-oyunu", dal: "main"); try FileManager.default.createDirectory(at: g, withIntermediateDirectories: true)
+    let ha = try await b.hafifIndir(k, yilan.agac!, g); let hb = try ProjeDeposu.coz(zipa_proje_oku(g.path))
+    for a in ["tur", "ad", "kimlik", "surum", "simgeDosyasi", "cerceve", "hedef"] { try dogru(hb[a] as? String == yilan.bilgi[a] as? String, "hafif \(a): \(hb[a] ?? "yok")") }
+    try dogru(ha!.dosyalar.values.contains { $0.bos == true }, "büyük dosyalar inmedi")
+
+    print("== Düzenleme ve yükleme (geçici dal)")
+    let kz = GitHubKaynagi(depo: "mglabs36/zipa", dal: dal); var z = try await al(kz.depo, kz.dal); let id = z.id
+    func guncel() -> Proje { depo.projeler.first { $0.id == id }! }
+    let bosmu = try await b.planla(z, kz).bos; try dogru(bosmu, "değişmeyen projede yüklenecek bir şey yok")
+    try depo.dosyaYaz(id, "README.md", Data("deneme ş\n".utf8), yeni: false); try depo.klasorAc(id, "Yeni Klasör"); try depo.dosyaYaz(id, "Yeni Klasör/şöyle.txt", Data("içerik\n".utf8), yeni: true)
+    let ikili = FileManager.default.temporaryDirectory.appendingPathComponent("resim.bin"); let iv = Data((0..<90_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }); try iv.write(to: ikili); try depo.dosyaEkle(id, "", [ikili])
+    try depo.dosyaSil(id, "deneme/kilit.swift"); try depo.dosyaTasi(id, "deneme/hazir.cpp", "deneme/hazir2.cpp")
+    _ = try await atmali("var olan dosyayı yeniden açma") { try depo.dosyaYaz(id, "README.md", Data(), yeni: true) }
+    _ = try await atmali("proje dışına yazma") { try depo.dosyaYaz(id, "../../x", Data(), yeni: true) }
+    await depo.yenidenOku(id); z = guncel(); try dogru(z.yerelDegisti && z.depo == kz && z.silinenler == ["deneme/hazir.cpp", "deneme/kilit.swift"], "değişiklikler not edildi: \(z.silinenler)")
+    try (try await b.uzakPaket(z))!.write(to: cikti.appendingPathComponent("zipa.zip"))
+    let pl = try await b.planla(z, kz); print("  plan: yeni \(pl.yeni) değişen \(pl.degisen) silinen \(pl.silinen)")
+    try dogru(Set(pl.yeni.map(\.precomposedStringWithCanonicalMapping)) == ["Yeni Klasör/şöyle.txt", "resim.bin", "deneme/hazir2.cpp"] && pl.degisen == ["README.md"] && pl.silinen.count == 2, "yükleme planı")
+    let once = pl.agac!; let ya = try await b.yukle(z, kz, pl, not: "Zipa yükleme denemesi") { _ in }; try depo.yuklendi(id, kz, ya)
+    let uz = try await b.agac(kz.depo, try await b.sonSha(kz))!
+    try dogru(uz.sha == ya.sha && Set(uz.dosyalar.keys) == Set(ya.dosyalar.keys) && uz.dosyalar.allSatisfy { ya.dosyalar[$0]?.sha == $1.sha && ya.dosyalar[$0]?.mod == $1.mod }, "depo beklenen hâlde")
+    let gelen = try await b.dosya(kz.depo, uz.dosyalar["resim.bin"]!.sha); try dogru(gelen == iv, "ikili dosya bozulmadı")
+    try dogru(uz.dosyalar.filter { once.dosyalar[$0]?.sha != $1.sha }.count == 4 && once.dosyalar.count + 1 == uz.dosyalar.count, "başka hiçbir dosya değişmedi")
+    let temizmi = try await b.planla(guncel(), kz).bos; try dogru(!guncel().yerelDegisti && temizmi, "yükledikten sonra temiz")
+    _ = try await b.yaz("PUT", "https://api.github.com/repos/\(kz.depo)/contents/baska.txt", ["message": "başkası", "content": "YQ==", "branch": dal])
+    try depo.dosyaYaz(id, "README.md", Data("ikinci\n".utf8), yeni: false)
+    _ = try await atmali("başka yerden değişen depoya yazma") { _ = try await b.planla(guncel(), kz) }
+    try depo.dosyaYaz(id, "anahtar.txt", Data(("gh" + "p_" + String(repeating: "a", count: 36)).utf8), yeni: true); depo.projeler.first { $0.id == id }.map { var p = $0; p.bilgi["kaynakDepo"] = ["depo": kz.depo, "dal": kz.dal, "sha": ""]; depo.kaydet(p) }
+    await depo.yeniKodaBak(hesap)
+    print("== Yeniden alma ve sürüm")
+    let y2 = try await al(kz.depo, kz.dal); try dogru(y2.id != id && !y2.yerelDegisti && FileManager.default.fileExists(atPath: y2.depoKoku.appendingPathComponent("baska.txt").path), "son kod geldi")
+
+    print("== Yeni projeler")
+    for s in Sablon.allCases {
+        try await depo.olustur(s, ad: "Deneme \"Ş\" \(s.rawValue)", kimlik: "com.mglabs.zipa.sab\(s.rawValue)"); let i = depo.acilacak!, p = depo.projeler.first { $0.id == i }!
+        print("  \(p.ad), \(p.kimlik), \(p.tur), \(p.notlar.map(\.metin))"); try dogru(!p.engelli && p.kimlik == "com.mglabs.zipa.sab\(s.rawValue)" && p.ad == "Deneme \"Ş\" \(s.rawValue)", s.ad)
+        if s == .swiftui {
+            try depo.klasorAc(i, "Kaynak/Alt"); try depo.dosyaYaz(i, "Kaynak/Alt/Ek.swift", Data("import SwiftUI\nlet ek = 1\n".utf8), yeni: true); await depo.yenidenOku(i)
+            let q = depo.projeler.first { $0.id == i }!; try dogru(q.kaynaklar.count == p.kaynaklar.count + 1 && q.ad == p.ad && q.kimlik == p.kimlik, "yeni dosya derlemeye girdi")
+            _ = try await atmali("dolu depoya başka proje yükleme") { _ = try await b.planla(q, kz) }
+        }
+        if s != .basit { try Derleyici.ziple(p.klasor).write(to: cikti.appendingPathComponent("\(s.rawValue).zip")) }
+    }
+    print("== Önceki derlemeler")
+    let fm = FileManager.default, kd = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("derlemeler/\(y2.id)")
+    try? fm.removeItem(at: kd); try fm.createDirectory(at: kd, withIntermediateDirectories: true); try Data("ipa".utf8).write(to: kd.appendingPathComponent("A.ipa")); try JSONEncoder().encode(Derleyici.Kayit(dosya: "A.ipa", ad: "A", kimlik: "a.b", surum: "1.5", yayin: 1000, imzali: true, yazi: "")).write(to: kd.appendingPathComponent("kayit.json"))
+    try dogru(Derleyici.kayitlar(y2.id).map(\.surum) == ["1.5"] && fm.fileExists(atPath: kd.appendingPathComponent("1000/A.ipa").path), "eski düzen taşındı")
+    let y3 = try await al(kz.depo, kz.dal, derle: true); try dogru(Derleyici.kayitlar(y3.id).map(\.surum) == ["1.5"] && y3.surum == "1.5.1" && depo.derlenecek == y3.id, "kod yenilenince derleme saklandı, sürüm arttı: \(y3.surum)")
+    let d = Derleyici.icin(y3); try dogru(d.durum == .bekliyor, "yeni kod derlenmeyi bekliyor"); d.don(y3, Derleyici.kayitlar(y3.id)[0]); try dogru(d.kurulacak?.surum == "1.5" && d.eski, "önceki sürüme dönüldü")
+}
+Task { @MainActor in do { try await calis(); print("UÇTAN UCA TAMAM"); exit(0) } catch { print("HATA: \(error)"); exit(1) } }
+dispatchMain()
