@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import UIKit
 
 /// GitHub'daki derleme deposu. Jeton ve kilit anahtarı yalnızca bu telefonun Keychain'inde durur.
 struct MacHesabi: Codable, Equatable { var depo: String, jeton: String, anahtar: Data }
@@ -31,17 +32,29 @@ final class MacDeposu: ObservableObject {
 /// Xcode'un hatası: ekranda özeti görünür, tam günlük paylaşılacak dosyaya girer
 struct DerlemeHatasi: LocalizedError { let ozet: String, gunluk: String; var errorDescription: String? { ozet } }
 
+/// Zipa'dan çıkılınca iOS'un tanıdığı kısa ek süre. Süre dolunca bırakılmazsa iOS uygulamayı kapatır.
+@MainActor private final class EkSure {
+    private var no = UIBackgroundTaskIdentifier.invalid
+    init() { UIApplication.shared.isIdleTimerDisabled = true; no = UIApplication.shared.beginBackgroundTask { [weak self] in MainActor.assumeIsolated { self?.birak() } } }
+    private func birak() { if no != .invalid { UIApplication.shared.endBackgroundTask(no); no = .invalid } }
+    func bitir() { UIApplication.shared.isIdleTimerDisabled = false; birak() }
+}
+
 /// Projeyi kilitleyip GitHub'daki Mac'e gönderir, sonucu alıp açar.
 struct MacBaglantisi: Sendable {
     let h: MacHesabi
     init(_ h: MacHesabi) { self.h = h }
-    private struct Dosya { let ad: String, adres: String }
+    private struct Dosya { let ad: String, adres: String, boy: Int }
     private struct Is { let no: Int, durum: String, dosyalar: [Dosya] }
 
     /// İndirme bağlantısı başka bir sunucuya yönlenir; jeton oraya gitmez.
     private final class Yonlendirme: NSObject, URLSessionTaskDelegate {
         let gitti: (@Sendable (Double) -> Void)?
         init(_ g: (@Sendable (Double) -> Void)?) { gitti = g }
+        private let kilit = NSLock(); private var is_: URLSessionTask?
+        /// Şu ana kadar inen bayt
+        var inen: Int? { kilit.lock(); defer { kilit.unlock() }; return is_.map { Int($0.countOfBytesReceived) } }
+        func urlSession(_ s: URLSession, didCreateTask t: URLSessionTask) { kilit.lock(); is_ = t; kilit.unlock() }
         func urlSession(_ s: URLSession, task: URLSessionTask, didSendBodyData n: Int64, totalBytesSent t: Int64, totalBytesExpectedToSend b: Int64) { if b > 0 { gitti?(Double(t) / Double(b)) } }
         func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection y: HTTPURLResponse, newRequest r: URLRequest) async -> URLRequest? {
             var r = r; if r.url?.host != "api.github.com" { r.setValue(nil, forHTTPHeaderField: "Authorization") }; return r
@@ -56,8 +69,11 @@ struct MacBaglantisi: Sendable {
         return (d, try kodDenetle(y))
     }
     /// Büyük dosyalar belleğe değil doğrudan diske iner. Dosyayı çağıran siler.
-    private func indir(_ adres: String, kabul: String) async throws -> URL {
-        let (g, y) = try await URLSession.shared.download(for: try hazirla("GET", adres, kabul: kabul), delegate: Yonlendirme(nil))
+    /// devam: yarıda kesilen indirmenin kaldığı yer
+    private func indir(_ adres: String, kabul: String, devam: Data? = nil, indi: (@Sendable (Int) async -> Void)? = nil) async throws -> URL {
+        let izci = Yonlendirme(nil)
+        let bakan = Task { while !Task.isCancelled { try await Task.sleep(nanoseconds: 700_000_000); if let n = izci.inen, n > 0 { await indi?(n) } } }; defer { bakan.cancel() }
+        let (g, y) = devam != nil ? try await URLSession.shared.download(resumeFrom: devam!, delegate: izci) : try await URLSession.shared.download(for: try hazirla("GET", adres, kabul: kabul), delegate: izci)
         let u = Self.gecici()
         do { _ = try kodDenetle(y); try FileManager.default.moveItem(at: g, to: u) } catch { try? FileManager.default.removeItem(at: g); throw error }
         return u
@@ -106,7 +122,7 @@ struct MacBaglantisi: Sendable {
     private func veri(_ s: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: s) }
     private func isOku(_ d: Data) throws -> Is {
         let j = json(d); guard let no = j["id"] as? Int else { throw Sorun("GitHub'dan beklenmeyen yanıt geldi.") }
-        return Is(no: no, durum: j["body"] as? String ?? "", dosyalar: (j["assets"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "uploaded" }.compactMap { a in (a["name"] as? String).flatMap { n in (a["url"] as? String).map { Dosya(ad: n, adres: $0) } } })
+        return Is(no: no, durum: j["body"] as? String ?? "", dosyalar: (j["assets"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "uploaded" }.compactMap { a in (a["name"] as? String).flatMap { n in (a["url"] as? String).map { Dosya(ad: n, adres: $0, boy: a["size"] as? Int ?? 0) } } })
     }
     private func isAc(_ ad: String) async throws -> Int { try isOku(await istek("POST", "/releases", govde: veri(["tag_name": ad, "name": "Derleme", "draft": true, "body": "bekliyor"])).0).no }
     private var artikOnEki: String { "macartik|\(h.depo)|" }
@@ -144,13 +160,13 @@ struct MacBaglantisi: Sendable {
     }
 
     /// Sonucu bekler. Hata verirse işi çağıran siler. Uygulama arka plana geçince bekleme durur, dönünce kaldığı yerden sürer.
-    func bekle(_ no: Int, apk: Bool = false, durum: @MainActor (String) -> Void) async throws -> Data {
-        var hatalar = 0
+    func bekle(_ no: Int, apk: Bool = false, durum: @escaping @MainActor @Sendable (String) -> Void) async throws -> Data {
+        var hatalar = 0, devam: Data?
         while true {
             do {
                 let i = try isOku(await istek("GET", "/releases/\(no)").0); hatalar = 0
                 if let s = i.dosyalar.first(where: { $0.ad == "sonuc" || $0.ad == "hata" }) {
-                    let inen = try await indir(s.adres, kabul: "application/octet-stream"); defer { try? FileManager.default.removeItem(at: inen) }
+                    let inen = try await sonucIndir(s, &devam, durum); defer { try? FileManager.default.removeItem(at: inen) }
                     let ham = try Data(contentsOf: inen, options: .mappedIfSafe)
                     guard let v = try? MacKilidi.ac(ham, h.anahtar) else { throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. GitHub'da derleme ayarından kilit anahtarını yeniden ekle.") }
                     if s.ad == "hata" {
@@ -173,10 +189,26 @@ struct MacBaglantisi: Sendable {
                 }
             } catch let e where e is URLError || e is GeciciHata {
                 hatalar += 1; if hatalar > 40 { throw e }
+                // Zipa arka plandan dönünce ilk istek hep yarıda kalmış olur; bu bağlantı sorunu değildir
+                if hatalar == 1 { try await Task.sleep(nanoseconds: 1_000_000_000); continue }
                 await durum("Bağlantı yok, yeniden deneniyor…")
             }
             try await Task.sleep(nanoseconds: 8_000_000_000)
         }
+    }
+
+    static let iniyor = "Derlendi, indiriliyor"
+    /// Biten derlemeyi ne kadarı indiğini göstererek alır. Yarıda kesilirse sonraki deneme kaldığı yerden sürer.
+    private func sonucIndir(_ s: Dosya, _ devam: inout Data?, _ durum: @escaping @MainActor @Sendable (String) -> Void) async throws -> URL {
+        let mb = { (n: Int) in max(1, n >> 20) }, boy = s.boy, onceki = devam; devam = nil
+        await durum(Self.iniyor + (boy > 5 << 20 ? " (\(mb(boy)) MB)…" : "…"))
+        // Zipa'dan çıkılırsa iOS kısa bir süre daha tanır; ekran da bu sırada kararmaz
+        let sure = await EkSure(); defer { Task { @MainActor in sure.bitir() } }
+        do {
+            return try await indir(s.adres, kabul: "application/octet-stream", devam: onceki) { n in if boy > 5 << 20 { await durum(Self.iniyor + "\n\(min(mb(n), mb(boy))) / \(mb(boy)) MB") } }
+        } catch let e as URLError { devam = e.downloadTaskResumeData; throw e }
+        // Kaldığı yerin adresi eskimişse baştan indirilir
+        catch where onceki != nil && !(error is CancellationError) { throw URLError(.networkConnectionLost) }
     }
 
     /// "Telefona kur" için iOS'un dışarıdan istediği küçük bilgi dosyası. Yalnızca ad, Bundle ID ve sürüm içerir.

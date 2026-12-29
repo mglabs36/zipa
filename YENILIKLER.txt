@@ -1,1 +1,1 @@
-Android geldi: MotoPlay gibi Android projelerini ve Capacitor, Flutter, React Native, Expo, Godot, web projelerini APK olarak da derleyebilir, paylaşabilir, yayınlayabilirsin. Yayınladığın yeni sürüm Android uygulamasının içinde "Güncelleme var" diye sorulur. Projeler artık zip olarak dışa aktarılıp sonradan geri eklenebilir.
+Derleme bittiğinde Zipa artık "Bağlantı yok" yerine "Derlendi, indiriliyor" yazar ve ne kadarının indiğini gösterir. Yarıda kesilen indirme kaldığı yerden sürer.

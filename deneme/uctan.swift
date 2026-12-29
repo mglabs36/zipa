@@ -16,6 +16,15 @@ let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInf
         guard depo.hata.isEmpty, let i = depo.acilacak, let p = depo.projeler.first(where: { $0.id == i }) else { throw Yanlis(description: "\(d) alınamadı: \(depo.hata)") }
         print("  \(p.ad), \(p.kimlik), sürüm \(p.surum), \(p.tur), hafif: \(p.hafif)"); return p
     }
+    print("== Sonucu indirme")
+    let zh = MacHesabi(depo: "mglabs36/zipa", jeton: hesap.jeton, anahtar: hesap.anahtar), zb = MacBaglantisi(zh), buyukVeri = Data((0..<(60 << 20)).map { UInt8(truncatingIfNeeded: $0 &* 131 >> 3) })
+    let ta = try await zb.yaz("POST", "https://api.github.com/repos/mglabs36/zipa/releases", ["tag_name": "indirme-deneme-" + dal, "name": "Deneme", "draft": true, "body": "derleniyor"])["id"] as! Int
+    var yr = URLRequest(url: URL(string: "https://uploads.github.com/repos/mglabs36/zipa/releases/\(ta)/assets?name=sonuc")!); yr.httpMethod = "POST"; yr.setValue("Bearer " + zh.jeton, forHTTPHeaderField: "Authorization"); yr.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+    _ = try await URLSession.shared.upload(for: yr, from: try MacKilidi.kilitle(buyukVeri, zh.anahtar))
+    final class Yazilar: @unchecked Sendable { var l: [String] = [] }; let yazilar = Yazilar()
+    let gelenVeri = try await zb.bekle(ta, apk: true) { yazilar.l.append($0) }
+    print("  \(yazilar.l.map { $0.replacingOccurrences(of: "\n", with: " ") })"); try dogru(gelenVeri == buyukVeri && yazilar.l.first == "Derlendi, indiriliyor (60 MB)…", "sonuç eksiksiz indi")
+
     print("== Dal sürümleri")
     let dallar = try await b.dallar(GitHubDeposu(id: "mglabs36/MG-Muzik", gizli: false, tarih: nil, varsayilan: "main"))
     for (d, v) in [("surum-2.3", "2.6"), ("main", "2.1")] { let s = await b.surum("mglabs36/MG-Muzik", dallar.first { $0.id == d }!.sha) ?? "yok"; try dogru(s.hasPrefix(v), "\(d) → \(s)") }

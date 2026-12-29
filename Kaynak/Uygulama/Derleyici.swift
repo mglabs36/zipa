@@ -287,6 +287,7 @@ final class Derleyici: ObservableObject {
                         sonuc = try await b.bekle(no!, apk: p.apk) { [weak self] m in
                             guard let self, benim == self.sira else { return }
                             let sn = Date().timeIntervalSince(t0)
+                            if m.hasPrefix(MacBaglantisi.iniyor) { if self.durum == .calisiyor { self.gunluk = m; self.ilerleme = max(self.ilerleme, 0.77) }; return }
                             self.gunluk = m + " \(Int(sn) / 60) dk"
                             // Xcode ne kadar kaldığını söylemez; fermuar giderek yavaşlayarak ilerler
                             self.ilerleme = max(self.ilerleme, m.contains("derliyor") ? 0.25 + 0.5 * (1 - exp(-sn / 180)) : 0.2)
