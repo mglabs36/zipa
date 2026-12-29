@@ -107,7 +107,7 @@ private struct ProjeSatiri: View {
     private var durum: String {
         switch derleyici.durum {
         case .calisiyor: return derleyici.gunluk.split(separator: "\n").first.map(String.init) ?? "Derleniyor"
-        case .bitti: return "Hazır, sürüm \(proje.surum)"
+        case .bitti: return derleyici.kurulacak.map { "Hazır, sürüm \($0.surum)" } ?? "Hazır"
         case .hata: return "Derlenemedi"
         case .imzaBekliyor: return "Derlendi, imza seçilmedi"
         case .bekliyor: return "Sürüm \(proje.surum)"

@@ -34,7 +34,7 @@ struct ProjeEkrani: View {
                     }
                 }
                 .listRowSeparator(.hidden)
-                DurumPaneli(derleyici: derleyici, bos: bosMetin).listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0))
+                DurumPaneli(derleyici: derleyici, bos: bosMetin, yerine: derleyici.durum == .imzaBekliyor && !imzaSorulsun ? "Derlendikten sonra ad ya da Bundle ID değişti. Yeniden derle ya da eskisini geri yaz." : nil).listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0))
             }
             .listRowBackground(Color.clear)
             Section {
@@ -157,7 +157,7 @@ struct ProjeEkrani: View {
     private func derle() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         depo.kaydet(proje) // seçilen ad ve Bundle ID Mac'e zipa.json ile gider
-derleyici.basla(is_, ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik)
+        derleyici.basla(is_, ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik)
     }
     private func satir(_ a: String, _ b: String) -> some View { HStack { Text(a); Spacer(); Text(b).foregroundStyle(.secondary) } }
 }

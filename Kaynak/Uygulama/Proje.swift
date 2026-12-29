@@ -13,7 +13,6 @@ struct Proje: Identifiable {
     /// Kullanıcının Zipa'da değiştirdiği ad ve Bundle ID, projedekinin önüne geçer
     var ad: String { get { bilgi["secilenAd"] as? String ?? yazi("ad") } set { bilgi["secilenAd"] = newValue } }
     var kimlik: String { get { bilgi["secilenKimlik"] as? String ?? yazi("kimlik") } set { bilgi["secilenKimlik"] = newValue } }
-    var imzali: Bool { get { bilgi["imzali"] as? Bool ?? false } set { bilgi["imzali"] = newValue } }
 
     var guncelleme: Bool { get { bilgi["guncelleme"] as? String != "kapali" } set { bilgi["guncelleme"] = newValue ? "acik" : "kapali" } }
 
@@ -116,7 +115,7 @@ final class ProjeDeposu: ObservableObject {
                     if b["tur"] as? String == "Kaynak klasörü" { b["ad"] = n.ad } // zip'in klasör adı her seferinde değişir
                 } else if b["tur"] as? String == "Kaynak klasörü", b["kok"] as? String == "." { b["ad"] = zip.deletingPathExtension().lastPathComponent } // üst klasörü olmayan zip
                 let ayni = eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
-                if let e = ayni { for k in ["secilenAd", "secilenKimlik", "imzali", "guncelleme"] { b[k] = e.bilgi[k] } }
+                if let e = ayni { for k in ["secilenAd", "secilenKimlik", "guncelleme"] { b[k] = e.bilgi[k] } }
                 // Yeni kodun sürümü daha ilerideyse o kullanılır
                 if let s = ayni?.bilgi["secilenSurum"] as? String, s.compare(b["surum"] as? String ?? "0", options: .numeric) == .orderedDescending { b["secilenSurum"] = s }
                 try Self.yaz(Proje(klasor: yeni, bilgi: b))

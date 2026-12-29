@@ -1,1 +1,1 @@
-Aynı anda süren derlemeler artık karışmıyor. Bozuk proje dosyaları Zipa'yı çökertmiyor. Mac'te iptal olan ya da hata veren derlemenin GitHub'daki kopyası siliniyor. İmzanı ya da GitHub anahtarını yenileyince süre uyarısı kalkıyor.
+Yanındaki arkadaşına kurarken Zipa kapanıp açılmış olsa da uygulama yeniden imzalanıyor. Listede derlenen sürüm doğru görünüyor. Yayınlama kısa GitHub kesintilerinde kendisi yeniden deniyor.

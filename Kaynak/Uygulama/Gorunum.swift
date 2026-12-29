@@ -38,6 +38,8 @@ struct Fermuar: View, Animatable {
 struct DurumPaneli: View {
     @ObservedObject var derleyici: Derleyici
     let bos: String
+    /// Derleyicinin yazısı artık geçerli değilse onun yerine görünür
+    var yerine: String?
     @Environment(\.accessibilityReduceMotion) private var sakin
 
     var body: some View {
@@ -45,7 +47,7 @@ struct DurumPaneli: View {
             Fermuar(ilerleme: derleyici.ilerleme).animation(sakin ? nil : .easeInOut(duration: 0.9), value: derleyici.ilerleme)
             if derleyici.durum == .hata {
                 ScrollView { yazi(derleyici.gunluk).font(.system(.footnote, design: .monospaced)) }.frame(maxHeight: 260)
-            } else { yazi(derleyici.durum == .bekliyor ? bos : derleyici.gunluk).font(.subheadline) }
+            } else { yazi(yerine ?? (derleyici.durum == .bekliyor ? bos : derleyici.gunluk)).font(.subheadline) }
         }
         .foregroundStyle(.white)
         .padding(18)

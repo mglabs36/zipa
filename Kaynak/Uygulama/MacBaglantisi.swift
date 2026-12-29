@@ -184,7 +184,7 @@ struct MacBaglantisi: Sendable {
                 let y = json(try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=\(ad)", govde: ipa, tur: "application/octet-stream", gitti: { o in Task { @MainActor in ilerleme(o * 0.92) } }).0)
                 adres = y["browser_download_url"] as? String
                 if adres == nil { throw Sorun("Dosya GitHub'a yüklenemedi.") }
-            } catch let e as URLError { if n == 3 { throw e }; try await Task.sleep(nanoseconds: 3_000_000_000) }
+            } catch let e where e is URLError || e is GeciciHata { if n == 3 { throw e }; try await Task.sleep(nanoseconds: 3_000_000_000) }
         }
         await ilerleme(0.96)
         let p: [String: Any] = ["items": [["assets": [["kind": "software-package", "url": adres!]], "metadata": ["bundle-identifier": u.kimlik, "bundle-version": u.surum, "kind": "software", "title": u.ad]]]]

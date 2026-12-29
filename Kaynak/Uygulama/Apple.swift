@@ -168,7 +168,7 @@ struct AppleBaglantisi {
     func imzaHazirla(kimlik: String, ad: String, gruplar: [String] = []) async throws -> ImzaPaketi {
         for n in 1...3 {
             do { return try await imzaHazirlaBirKez(kimlik: kimlik, ad: ad, gruplar: gruplar) } catch let e as URLError {
-                if n == 3 { throw Hata.mesaj("Apple'a bağlanılamadı: \(e.localizedDescription)\nBağlantını kontrol edip yeniden Derle'ye bas.") }
+                if n == 3 { throw Hata.mesaj("Apple'a bağlanılamadı: \(e.localizedDescription)\nBağlantını kontrol edip yeniden dene.") }
                 try await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }

@@ -46,7 +46,7 @@ final class Kurulum: ObservableObject {
                 if n > 0 { try await Task.sleep(nanoseconds: 2_000_000_000) }
                 kod = (try await URLSession.shared.data(for: i).1 as? HTTPURLResponse)?.statusCode ?? 0
             }
-            guard kod == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Ana ekrandan Mac'te derlemeyi ayarlarsan bu dosya kendiliğinden hazırlanır."; return }
+            guard kod == 200 else { hata = "\(u.kimlik) için kurulum bilgisi henüz hazırlanmamış. Ayarlar'dan Mac'te derlemeyi ayarlarsan bu dosya kendiliğinden hazırlanır."; return }
         } catch { hata = "Kurulum bilgisi alınamadı: \(error.localizedDescription)"; return }
         olaylar.append("Kurulum bilgisi hazır (\(http ? "HTTP" : "HTTPS"))")
         ac(URL(string: YerelSunucu.itms(bilgi.absoluteString)))
@@ -168,7 +168,7 @@ struct ArkadasEkrani: View {
         Task {
             do {
                 try await AppleBaglantisi(hesap).telefonEkle(ad: ad, udid: t.udid); eklenen.insert(t.udid)
-                if derleyici.yenidenDerle() { mesaj = "Eklendi. Uygulama yeni telefon için yeniden imzalanıyor…" } else { calisiyor = false; mesaj = "Eklendi. Şimdi Kapat'a bas, uygulamayı Ad Hoc ile derle ve bu ekranı yeniden aç." }
+                if derleyici.yenidenDerle(hesap) { mesaj = "Eklendi. Uygulama yeni telefon için yeniden imzalanıyor…" } else { calisiyor = false; mesaj = "Eklendi. Şimdi Kapat'a bas, projeyi yeniden derle, Ad Hoc'u seç ve bu ekranı yeniden aç." }
             } catch { calisiyor = false; hata = true; mesaj = error.localizedDescription }
         }
     }

@@ -78,7 +78,6 @@ final class Derleyici: ObservableObject {
     nonisolated private static func yapiSil(_ k: URL?) { if let k { try? FileManager.default.removeItem(at: k) } }
     /// Sonucu hâlâ kullanılan klasör; sıradaki derlemede silinir
     private var sonYapi: URL?
-    private var son: (is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi)?
 
     private func gunlukYaz() -> URL? {
         let ad = isBilgisi.split(separator: "\n").first?.dropFirst(10).prefix { $0 != "(" }.filter { $0.isLetter || $0.isNumber || $0 == " " }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: " ", with: "-") ?? ""
@@ -88,11 +87,10 @@ final class Derleyici: ObservableObject {
         return (try? Data(m.utf8).write(to: u, options: .atomic)).map { u }
     }
 
-    /// Yeni telefon eklendikten sonra aynı uygulamayı yeniden imzalar.
-    func yenidenDerle() -> Bool {
-        guard let s = son, durum != .calisiyor else { return false }
-        yenidenImza = true
-        basla(s.is_, ad: s.ad, kimlik: s.kimlik, hesap: s.hesap, sor: false); return true
+    /// Yeni telefon eklendikten sonra aynı uygulamayı yeniden imzalar. Zipa kapanıp açıldıysa saklanan derlemeyi kullanır.
+    func yenidenDerle(_ hesap: ImzaHesabi) -> Bool {
+        guard suren != nil, durum != .calisiyor else { return false }
+        imzaSec(hesap); return true
     }
 
     static func kimlikGecerli(_ s: String) -> Bool {
@@ -111,7 +109,7 @@ final class Derleyici: ObservableObject {
         case .mac(let p, _): isBilgisi = "Uygulama: \(ad) (\(kimlik)), sürüm \(p.surum)\nTür: \(p.tur)\nDerlendiği yer: GitHub'daki Mac"
         }
         isBilgisi += "\nİmza: \(sor ? "henüz seçilmedi" : hesap == nil ? "imzasız" : "Ad Hoc")"
-        ilerleme = 0.06; kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
+        ilerleme = 0.06; kurulacak = nil
         if Yetkiler.zipaninKimligi(kimlik) { gunluk = "\(kimlik) Zipa'nın kendi Bundle ID'si. Projeye başka bir Bundle ID ver."; yenidenImza = false; durum = .hata; return }
         Self.yapiSil(sonYapi); sonYapi = nil
         gunluk = "Derleniyor…"
@@ -181,6 +179,8 @@ final class Derleyici: ObservableObject {
         let k = Self.yer(p.id)
         guard let r = Self.kayit(p.id) else { return }
         let u = k.appendingPathComponent(r.dosya); guard FileManager.default.fileExists(atPath: u.path) else { return }
+        if !p.macGerekli { suren = .proje(p) } else if let m = MacDeposu.ortak.hesap, Self.yenidenImzalanir(p) { suren = .mac(p, m) }
+        surenAd = r.ad; surenKimlik = r.kimlik
         if r.imzali { kurulacak = KurulacakUygulama(ipa: u, ad: r.ad, kimlik: r.kimlik, surum: r.surum, yayin: r.yayin, simge: p.simge) }
         gunluk = r.yazi; ilerleme = 1; durum = .bitti(u)
     }
