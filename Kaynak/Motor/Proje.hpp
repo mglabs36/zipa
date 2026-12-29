@@ -40,8 +40,8 @@ class ProjeCevirici {
     /// Değişkenleri yerine koyar: $(AD), ${AD}, $(AD:rfc1034identifier)
     mutable int acilan = 0; // birbirini çoğaltan değişkenler belleği doldurmasın
     std::string ac(const std::string &s, int derin = 0) const {
-        if (derin == 0) acilan = 0; if (derin > 12) return s; std::string o; if (++acilan > 10000) return o;
-        for (size_t i = 0; i < s.size() && (derin == 0 || o.size() < 65536); i++) {
+        if (derin == 0) acilan = 0; if (derin > 12) return s; std::string o; if (++acilan > 1000) return o;
+        for (size_t i = 0; i < s.size() && (derin == 0 || (o.size() < 65536 && acilan <= 1000)); i++) {
             if (s[i] != '$' || i + 1 >= s.size() || (s[i + 1] != '(' && s[i + 1] != '{')) { o += s[i]; continue; }
             size_t b = s.find(s[i + 1] == '(' ? ')' : '}', i); if (b == std::string::npos) { o += s.substr(i); break; }
             std::string a = s.substr(i + 2, b - i - 2), ek; size_t k = a.find(':'); if (k != std::string::npos) { ek = a.substr(k + 1); a = a.substr(0, k); }
