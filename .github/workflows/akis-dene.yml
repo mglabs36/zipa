@@ -3,7 +3,7 @@ name: Akış denemesi
 # Projenin betikleri yalnızca "mac" işinde çalışır. ZIPA_ANAHTAR ve yazma izni o işe hiç girmez: proje, Mac'in o derleme için
 # ürettiği tek kullanımlık anahtara çevrilerek gider, sonuç da tek kullanımlık bir anahtarla döner.
 on:
-  push: { branches: [dene], paths: [".github/workflows/akis-dene.yml", "mac/derle.yml"] }
+  push: { branches: [dene], paths: [".github/workflows/akis-dene.yml", "mac/derle.yml", "mac/kasa.js"] }
 defaults: { run: { working-directory: mac } }
 permissions: {}
 jobs:
@@ -48,7 +48,8 @@ jobs:
         with: { name: "proje-${{ github.run_attempt }}", path: "${{ runner.temp }}/proje.kilitli", retention-days: 1, compression-level: 0 }
   mac:
     needs: hazirla
-    runs-on: macos-26-intel
+    env: { HEDEF: apk }
+    runs-on: "${{ github.event_name == 'push' && 'ubuntu-24.04' || 'macos-26-intel' }}"
     timeout-minutes: 60
     permissions: { contents: read, actions: read }
     steps:
@@ -67,7 +68,8 @@ jobs:
         run: node kasa.js teslim "$RUNNER_TEMP/gelen/proje.kilitli" "$RUNNER_TEMP/ozel.pem" "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/donus"
       # Projenin kendi betikleri bu adımda çalışır; bundan sonra bu makinedeki hiçbir şeye güvenilmez
       - name: Derle
-        run: bash derle.sh "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/cikti" > "$RUNNER_TEMP/gunluk.txt" 2>&1 || true
+        env: { BETIK: "${{ github.event_name == 'push' && 'apk.sh' || 'derle.sh' }}" }
+        run: bash "$BETIK" "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/cikti" > "$RUNNER_TEMP/gunluk.txt" 2>&1 || true
       - run: echo "::notice::$(grep -E "\[[0-9]+ dk" "$RUNNER_TEMP/gunluk.txt" | tr "\n" " ")"
       - name: Sonucu kilitle
         run: node kasa.js topla "$RUNNER_TEMP/cikti" "$RUNNER_TEMP/gunluk.txt" "$RUNNER_TEMP/donus" "$RUNNER_TEMP/sonuc.kilitli"

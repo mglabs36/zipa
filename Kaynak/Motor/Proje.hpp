@@ -1,4 +1,4 @@
-// Bir klasördeki projeyi (XcodeGen, Xcode ya da düz kaynak) tanıyıp Zipa'nın kendi tarifine (zipa.json) çevirir.
+// Bir klasördeki projeyi (XcodeGen, Xcode ya da düz kaynak, Android) tanıyıp Zipa'nın kendi tarifine (zipa.json) çevirir.
 #pragma once
 #include <algorithm>
 #include <functional>
@@ -221,7 +221,7 @@ class ProjeCevirici {
             bos(ad, cfgDeger(m, "config/name")); size_t y = x.find("\nplatform=\"iOS\""); if (y != std::string::npos) { const std::string k = cfgDeger(x, "application/bundle_identifier", y); if (kimlikMi(k)) kimlik = k; surum = surumMu(cfgDeger(x, "application/short_version", y)); }
             if (const std::string v = surumMu(cfgDeger(m, "config/version")); surum.empty()) surum = v;
             std::string s = cfgDeger(m, "config/icon"); if (s.rfind("res://", 0) == 0) { s = s.substr(6); if (altinda(c.kok / s, klasor) && pngBoyu(c.kok / s)) simge = fs::path(s).lexically_normal().generic_string(); } }
-        else if (c.no == "react-native") { bos(ad, aj["displayName"].s); bos(ad, aj["name"].s); if (hedef.empty()) { Deger s = Deger::harita(); s.koy("hata", "React Native projesinde ios klasörü yok. Zip'e ios klasörünü de ekle."); return s; } }
+        else if (c.no == "react-native") { bos(ad, aj["displayName"].s); bos(ad, aj["name"].s); if (hedef.empty() && !fs::is_directory(c.kok / "android", h)) { Deger s = Deger::harita(); s.koy("hata", "React Native projesinde ios ve android klasörü yok. Zip'e onları da ekle."); return s; } }
         else { std::string m; for (auto &[derin, p] : d) if (altinda(p, c.kok) && p.filename() == "index.html") { m = kucukMetin(p); break; } bos(ad, arada(m, "<title>", "</title>"));
             for (auto &[derin, p] : d) if (altinda(p, c.kok) && (uzanti(p) == ".webmanifest" || p.filename() == "manifest.json")) { const Deger j = jsonDosya(p); if (j["short_name"].s.size()) ad = j["short_name"].s; break; }
             if (kucukMetin(c.kok / "config.xml").find("cordova") != std::string::npos || kucukMetin(c.kok.parent_path() / "config.xml").find("cordova") != std::string::npos) not_("eksik", "Cordova projesi: sayfalar çalışır, Cordova eklentileri çalışmaz."); }
@@ -229,16 +229,60 @@ class ProjeCevirici {
         if (ad.size() > 60) ad.clear(); if (ad.empty()) { ad = c.kok.filename().string(); tahmin.ekle("ad"); }
         if (ornekKimlik(kimlik)) { std::string t; for (unsigned char x : ad) if (x < 128 && isalnum(x)) t += char(tolower(x)); kimlik = "com.mglabs." + (t.empty() ? std::string("uygulama") : t); tahmin.ekle("kimlik"); }
         if (simge.empty()) { long en = 119; for (auto &[derin, p] : d) { if (uzanti(p) != ".png" || !altinda(p, c.kok)) continue; std::string a = p.filename().string(); for (auto &x : a) x = tolower(x); if ((a.find("icon") == std::string::npos && a.rfind("logo", 0) != 0) || a.find("splash") != std::string::npos || a.find("favicon") != std::string::npos || a.find("foreground") != std::string::npos || a.find("background") != std::string::npos || a.find("monochrome") != std::string::npos) continue; const long b = pngBoyu(p); if (b > en) { en = b; simge = p.lexically_normal().lexically_relative(c.kok.lexically_normal()).generic_string(); } } }
+        Deger hedefler = Deger::liste(); if (c.no != "react-native" || !hedef.empty()) hedefler.ekle("ios"); if (c.no != "react-native" || fs::is_directory(c.kok / "android", h)) hedefler.ekle("apk");
+        std::string apkKimlik = c.no == "expo" ? aj["expo"]["android"]["package"].s : ""; if (c.no == "godot") { const std::string x = "\n" + kucukMetin(c.kok / "export_presets.cfg"); if (size_t y = x.find("\nplatform=\"Android\""); y != std::string::npos) apkKimlik = cfgDeger(x, "package/unique_name", y); }
         std::string giris = c.no == "flutter" ? "pubspec.yaml" : c.no == "godot" ? "project.godot" : fs::exists(c.kok / "package.json", h) ? "package.json" : "index.html"; Deger k = Deger::liste(); k.ekle(giris);
         Deger s = Deger::harita(); s.koy("bicim", "1"); s.koy("tur", c.tur); s.koy("cerceve", c.no); s.koy("kok", c.kok.lexically_normal().lexically_relative(klasor.lexically_normal()).generic_string()); s.koy("hedef", hedef.empty() ? c.no : hedef); s.koy("ad", ad); s.koy("kimlik", kimlik); s.koy("tahmin", tahmin);
-        s.koy("modul", "Uygulama"); s.koy("surum", surum); s.koy("derlemeNo", "1"); s.koy("enDusuk", enDusuk.empty() || enDusuk.find('$') != std::string::npos ? "16.0" : enDusuk); s.koy("cihaz", "1"); s.koy("swift", "5.0"); s.koy("kaynaklar", k); s.koy("varliklar", Deger::liste()); s.koy("moduller", Deger::liste()); s.koy("dosyalar", Deger::harita()); s.koy("basliklar", Deger::liste()); s.koy("ekBilgi", Deger::harita()); s.koy("ayarlar", Deger::harita()); if (simge.size()) s.koy("simgeDosyasi", simge); s.koy("notlar", notlar); return s;
+        s.koy("modul", "Uygulama"); s.koy("surum", surum); s.koy("derlemeNo", "1"); s.koy("enDusuk", enDusuk.empty() || enDusuk.find('$') != std::string::npos ? "16.0" : enDusuk); s.koy("cihaz", "1"); s.koy("swift", "5.0"); s.koy("kaynaklar", k); s.koy("varliklar", Deger::liste()); s.koy("moduller", Deger::liste()); s.koy("dosyalar", Deger::harita()); s.koy("basliklar", Deger::liste()); s.koy("ekBilgi", Deger::harita()); s.koy("ayarlar", Deger::harita()); if (simge.size()) s.koy("simgeDosyasi", simge); s.koy("notlar", notlar); s.koy("hedefler", hedefler); if (!ornekKimlik(apkKimlik)) s.koy("apkKimlik", apkKimlik); return s;
     }
+
+    // ---- Android ----
+    /// Gradle dosyasındaki  ad "değer"  ya da  ad = "değer". Değer düz metin değilse boş.
+    static std::string gradleDeger(const std::string &m, const std::string &ad) {
+        for (size_t i = 0; (i = m.find(ad, i)) != std::string::npos; i += ad.size()) {
+            const size_t b = m.rfind('\n', i) == std::string::npos ? 0 : m.rfind('\n', i); if (m.substr(b, i - b).find("//") != std::string::npos) continue;
+            if (i && (isalnum((unsigned char)m[i - 1]) || m[i - 1] == '_')) continue; size_t k = i + ad.size(); if (k < m.size() && isalnum((unsigned char)m[k])) continue;
+            while (k < m.size() && (m[k] == ' ' || m[k] == '=' || m[k] == '(' || m[k] == '\t')) k++; if (k >= m.size() || (m[k] != '"' && m[k] != '\'')) continue;
+            const size_t e = m.find(m[k], k + 1); if (e == std::string::npos || e - k > 200) continue; const std::string v = m.substr(k + 1, e - k - 1); if (v.find('$') == std::string::npos) return v; }
+        return ""; }
+    struct Android { fs::path kok, modul; std::string kimlik, surum, ad, simge; };
+    /// settings.gradle'ın altındaki uygulama modülü; birden çoksa "app" adlı olan, yoksa en üstteki
+    static Android androidBul(const Liste &d, const fs::path &klasor) {
+        std::vector<fs::path> kokler; Android a; std::error_code h;
+        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (ad == "settings.gradle" || ad == "settings.gradle.kts") kokler.push_back(p.parent_path()); }
+        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (ad != "build.gradle" && ad != "build.gradle.kts") continue;
+            const std::string m = kucukMetin(p); bool uyg = false; for (size_t i = 0; (i = m.find("android.application", i)) != std::string::npos; i++) { const size_t e = m.find('\n', i); uyg |= m.substr(i, e == std::string::npos ? e : e - i).find("apply false") == std::string::npos; } if (!uyg) continue;
+            fs::path kok; for (auto &k : kokler) if ((k == p.parent_path() || altinda(p, k)) && k.string().size() >= kok.string().size()) kok = k; if (kok.empty()) continue;
+            if (!a.kok.empty() && p.parent_path().filename() != "app") continue; const bool app = p.parent_path().filename() == "app";
+            a = {}; a.kok = kok; a.modul = p.parent_path(); a.kimlik = gradleDeger(m, "applicationId"); if (!kimlikMi(a.kimlik)) a.kimlik = gradleDeger(m, "namespace"); a.surum = surumMu(gradleDeger(m, "versionName")); if (app) break; }
+        if (a.kok.empty()) return a;
+        const std::string mf = kucukMetin(a.modul / "src/main/AndroidManifest.xml"); const size_t u = mf.find("<application"); std::string et = u == std::string::npos ? "" : arada(mf.substr(0, mf.find('>', u)), "android:label=\"", "\"", u);
+        if (et.rfind("@string/", 0) == 0) { const std::string x = kucukMetin(a.modul / "src/main/res/values/strings.xml"); const size_t i = x.find("name=\"" + et.substr(8) + "\""); const size_t g = i == std::string::npos ? i : x.find('>', i); et = g == std::string::npos ? "" : arada(x, ">", "<", g); }
+        if (et.find_first_of("@$&\\") == std::string::npos) a.ad = kirpik(et);
+        uintmax_t en = 0; for (auto &[derin, p] : d) { const std::string ad = p.filename().string(), e = uzanti(p); if (!altinda(p, a.modul / "src/main") || (ad.rfind("ic_launcher.", 0) != 0 && ad.rfind("ic_launcher_round.", 0) != 0) || (e != ".png" && e != ".webp")) continue; const uintmax_t b = fs::file_size(p, h) + (ad[11] == '.'); if (!h && b > en) { en = b; a.simge = p.lexically_normal().lexically_relative(a.kok.lexically_normal()).generic_string(); } }
+        return a; }
+    /// Tarife Android bilgisini ekler: hangi uygulamalar derlenebilir (hedefler), Gradle projesinin yeri ve Android kimliği
+    static Deger androidEkle(Deger s, const Liste &d, const fs::path &klasor) {
+        const Android a = androidBul(d, klasor); const bool hata = s["hata"].var() || (s["tur"].s == "Kaynak klasörü" && !a.kok.empty()); const std::string cer = s["cerceve"].s;
+        if (!hata && !s["hedefler"].var()) { Deger l = Deger::liste(); l.ekle("ios"); s.koy("hedefler", l); }
+        if (a.kok.empty()) return s; const std::string kok = a.kok.lexically_normal().lexically_relative(klasor.lexically_normal()).generic_string(), modul = a.modul.lexically_normal().lexically_relative(a.kok.lexically_normal()).generic_string();
+        if (!hata && !cer.empty() && cer != "web") { if (!ornekKimlik(a.kimlik)) s.koy("apkKimlik", a.kimlik); return s; }
+        Deger l = Deger::liste();
+        if (hata) { // yalnızca Android uygulaması
+            s = Deger::harita(); Deger n = Deger::liste(), nt, t = Deger::liste(), k = Deger::liste(), bos = Deger::liste(); nt.koy("tur", "olmaz"); nt.koy("metin", "Android projesi GitHub'da derlenir."); n.ekle(nt); k.ekle("settings.gradle");
+            const std::string ad = a.ad.empty() ? a.kok.filename().string() : a.ad; if (a.ad.empty()) t.ekle("ad"); if (!kimlikMi(a.kimlik)) t.ekle("kimlik");
+            for (auto &[x, y] : std::initializer_list<std::pair<const char *, std::string>>{{"bicim", "1"}, {"tur", "Android"}, {"cerceve", "android"}, {"kok", kok}, {"hedef", "android"}, {"ad", ad}, {"kimlik", kimlikMi(a.kimlik) ? a.kimlik : "com.mglabs.uygulama"}, {"modul", "Uygulama"}, {"surum", a.surum.empty() ? "1.0" : a.surum}, {"derlemeNo", "1"}, {"enDusuk", "16.0"}, {"cihaz", "1"}, {"swift", "5.0"}}) s.koy(x, y);
+            s.koy("tahmin", t); s.koy("kaynaklar", k); for (const char *x : {"varliklar", "moduller", "basliklar"}) s.koy(x, bos); for (const char *x : {"dosyalar", "ekBilgi", "ayarlar"}) s.koy(x, Deger::harita()); if (a.simge.size()) s.koy("simgeDosyasi", a.simge); s.koy("notlar", n);
+        } else l.ekle("ios");
+        l.ekle("apk"); s.koy("hedefler", l); s.koy("apkKok", kok); s.koy("apkModul", modul); if (kimlikMi(a.kimlik)) s.koy("apkKimlik", a.kimlik); if (a.surum.size()) s.koy("apkSurum", a.surum); return s; }
 public:
     /// klasor: açılmış proje. Sonuç zipa.json içeriğidir; "hata" alanı varsa proje tanınamamıştır.
-    static Deger cevir(const std::string &klasor) {
+    static Deger cevir(const std::string &klasor) { Liste d; bool unity = false; Deger s = iosCevir(klasor, d, unity); return unity ? s : androidEkle(s, d, klasor); }
+private:
+    static Deger iosCevir(const std::string &klasor, Liste &d, bool &unity) {
         ProjeCevirici c; c.sinir = fs::path(klasor).lexically_normal(); std::error_code h; fs::path yml, xc, ilkKod; Deger s = Deger::harita();
-        std::vector<std::pair<int, fs::path>> d; for (auto it = fs::recursive_directory_iterator(klasor, h); !h && it != fs::recursive_directory_iterator(); it.increment(h)) { const std::string ad = it->path().filename().string(), u = uzanti(it->path()); if (it->is_directory() && (ad[0] == '.' || ad == "Pods" || ad == "Carthage" || ad == "node_modules" || ad == "DerivedData" || it.depth() > 8)) { it.disable_recursion_pending(); continue; } d.emplace_back(it.depth(), it->path()); if (it->is_directory() && paketMi(u)) it.disable_recursion_pending(); }
-        std::sort(d.begin(), d.end()); bool unity = false, android = false;
+        for (auto it = fs::recursive_directory_iterator(klasor, h); !h && it != fs::recursive_directory_iterator(); it.increment(h)) { const std::string ad = it->path().filename().string(), u = uzanti(it->path()); if (it->is_directory() && (ad[0] == '.' || ad == "Pods" || ad == "Carthage" || ad == "node_modules" || ad == "DerivedData" || it.depth() > 8)) { it.disable_recursion_pending(); continue; } d.emplace_back(it.depth(), it->path()); if (it->is_directory() && paketMi(u)) it.disable_recursion_pending(); }
+        std::sort(d.begin(), d.end()); bool android = false;
         for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; android |= ad == "AndroidManifest.xml"; unity |= ad == "ProjectVersion.txt"; }
         auto hata = [&](const std::string &m) { s.koy("hata", m); return s; };
         if (unity) return hata("Bu bir Unity projesi. Unity'de iOS için Build yapıp çıkan Xcode klasörünü zip'le, Zipa onu derler.");
@@ -246,7 +290,7 @@ public:
         bool oldu; std::string tur; // project.yml varsa Xcode dosyası ondan üretilmiştir
         if (!yml.empty()) { c.kok = yml.parent_path(); tur = "XcodeGen"; oldu = c.yamlProje(yml); } else if (!xc.empty()) { c.kok = xc.parent_path(); tur = "Xcode"; oldu = c.xcodeProje(xc); }
         else if (!ilkKod.empty()) { c.kok = ilkKod.parent_path(); fs::path tek = klasor; std::vector<fs::path> v; for (;;) { v.clear(); for (const auto &x : fs::directory_iterator(tek, h)) if (x.path().filename().string()[0] != '.') v.push_back(x.path()); if (v.size() == 1 && fs::is_directory(v[0], h)) tek = v[0]; else break; } c.kok = c.dizin = tek; tur = "Kaynak klasörü"; c.varsayilanlar(tek.filename().string()); c.klasorEkle(tek, {}); oldu = true; }
-        else if (android) return hata("Bu bir Android projesi. Kotlin ve Java kodu iPhone'da çalışmaz, Zipa yalnızca iOS uygulaması derler."); else return hata("Zip içinde derlenecek Swift, Objective-C ya da C dosyası bulunamadı.");
+        else if (android) return hata("Bu bir Android projesi ama settings.gradle dosyası eksik. Projenin tamamını zip'leyip yeniden ekle."); else return hata("Zip içinde derlenecek Swift, Objective-C ya da C dosyası bulunamadı.");
         if (oldu && c.kaynak.empty()) { c.not_("olmaz", "Derlenecek kod dosyası bulunamadı."); }
         // Eksik dosyaları projenin hazırlık adımı üretecekse uyarmaya gerek yok
         for (auto &[derin, p] : d) if (p.filename() == "zipa-once.sh") { std::vector<Deger> l; for (auto &x : c.notlar.l) if (x["tur"].s != "eksik") l.push_back(x); c.notlar.l = l; break; }

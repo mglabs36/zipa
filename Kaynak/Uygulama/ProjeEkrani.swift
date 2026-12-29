@@ -15,18 +15,18 @@ struct ProjeEkrani: View {
     @State private var okunuyor = false
     @Environment(\.dismiss) private var kapat
 
-    private enum Sayfa: String, Identifiable { case mac, kur, arkadas, yayinla, onceki, yukle; var id: String { rawValue } }
+    private enum Sayfa: String, Identifiable { case mac, kur, arkadas, yayinla, onceki, yukle, aktar; var id: String { rawValue } }
 
     init(proje: Proje, depo: ProjeDeposu, imza: ImzaDeposu) { _proje = State(initialValue: proje); self.depo = depo; self.imza = imza; derleyici = Derleyici.icin(proje) }
 
     private var calisiyor: Bool { derleyici.durum == .calisiyor }
     private var hazir: Bool {
-        !calisiyor && !okunuyor && !proje.engelli && (!proje.macGerekli || mac.hesap != nil) && !proje.ad.trimmingCharacters(in: .whitespaces).isEmpty && Derleyici.kimlikGecerli(proje.kimlik) && Proje.surumGecerli(proje.surum)
+        !calisiyor && !okunuyor && !proje.engelli && (!proje.macGerekli || mac.hesap != nil) && !proje.ad.trimmingCharacters(in: .whitespaces).isEmpty && proje.kimlikUygun && Proje.surumGecerli(proje.surum)
     }
     private var ipa: URL? { if case .bitti(let u) = derleyici.durum { return u }; return nil }
 
     var body: some View {
-        Form { ustBolum; yeniKodBolumu; ayarBolumu; altBolum }
+        Form { ustBolum; hedefBolumu; yeniKodBolumu; ayarBolumu; altBolum }
         .safeAreaInset(edge: .bottom) { eylemler }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -35,6 +35,7 @@ struct ProjeEkrani: View {
             switch s {
             case .mac: MacEkrani(depo: mac)
             case .yukle: if let h = mac.hesap { YukleEkrani(depo: depo, proje: proje, hesap: h) { tazele() } } else { MacEkrani(depo: mac) }
+            case .aktar: DisaAktarEkrani(proje: proje, hesap: mac.hesap)
             case .onceki: OncekiSurumlerEkrani(proje: proje, derleyici: derleyici)
             case .kur: TelefonaKurEkrani(kurulum: kurulum, ad: derleyici.kurulacak?.ad ?? proje.ad)
             case .arkadas: if let h = imza.hesap { ArkadasEkrani(kurulum: kurulum, derleyici: derleyici, hesap: h) }
@@ -71,6 +72,16 @@ struct ProjeEkrani: View {
             }
             .listRowBackground(Color.clear)
     }
+    @ViewBuilder private var hedefBolumu: some View {
+            if proje.ikisiDe {
+                Section {
+                    Picker("Hangi telefon için?", selection: Binding(get: { proje.apk }, set: hedefSec)) { Text("iPhone").tag(false); Text("Android").tag(true) }.pickerStyle(.segmented).disabled(okunuyor)
+                }
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            }
+    }
+    /// Android'in derlemesi, kimliği ve sürümü ayrı durur; ekran o tarafla yeniden açılır
+    private func hedefSec(_ apk: Bool) { guard apk != proje.apk else { return }; proje.apk = apk; depo.kaydet(proje) }
     @ViewBuilder private var yeniKodBolumu: some View {
             if depo.yeniKod.contains(proje.id), proje.depo != nil, mac.hesap != nil {
                 Section {
@@ -82,15 +93,15 @@ struct ProjeEkrani: View {
             Section {
                 Group {
                     AyarAlani("Uygulama adı", $proje.ad)
-                    AyarAlani("Bundle ID", $proje.kimlik, kod: true)
+                    AyarAlani(proje.apk ? "Uygulama kimliği" : "Bundle ID", $proje.kimlik, kod: true)
                     AyarAlani("Sürüm", $proje.surum, kod: true)
                 }
                 .disabled(calisiyor)
                 if proje.macGerekli && !proje.engelli { Toggle("Uygulama içi güncelleme", isOn: $proje.guncelleme).font(.subheadline).disabled(calisiyor) }
-            } footer: { Text(!Proje.surumGecerli(proje.surum) ? "Sürüm yalnızca sayı ve noktadan oluşur, örneğin 1.2 ya da 1.2.3." : "Sürüm her yayından sonra kendiliğinden artar." + (proje.macGerekli && !proje.engelli ? " Uygulama içi güncelleme açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur." : "")) }
+            } footer: { Text(ayarNotu) }
     }
     @ViewBuilder private var altBolum: some View {
-            let n = proje.notlar.filter { !proje.macGerekli || $0.tur == "eksik" || $0.tur == "engel" }
+            let n = proje.notlar.filter { proje.apk ? $0.tur == "eksik" && proje.cerceveli : !proje.macGerekli || $0.tur == "eksik" || $0.tur == "engel" }
             if !n.isEmpty {
                 Section("Dikkat") {
                     ForEach(n, id: \.self) { x in
@@ -101,23 +112,31 @@ struct ProjeEkrani: View {
             Section {
                 NavigationLink(value: "dosyalar|\(proje.id)|") { Label("Dosyalar", systemImage: "folder") }.disabled(calisiyor)
                 Button { depo.kaydet(proje); sayfa = .yukle } label: { HStack { Label("GitHub'a yükle", systemImage: "arrow.up.circle"); if proje.yerelDegisti { Spacer(); Text("Değişiklik var").font(.caption).foregroundStyle(.secondary) } } }.disabled(calisiyor)
+                Button { depo.kaydet(proje); sayfa = .aktar } label: { Label("Zip olarak dışa aktar", systemImage: "doc.zipper") }.disabled(okunuyor)
             }
             Section {
                 DisclosureGroup("Ayrıntılar") {
-                    satir("Derlendiği yer", proje.macGerekli ? "GitHub'daki Mac" : "Bu telefon")
+                    satir("Derlendiği yer", proje.apk ? "GitHub" : proje.macGerekli ? "GitHub'daki Mac" : "Bu telefon")
                     satir("Tür", proje.tur)
                     if let k = proje.depo { satir("GitHub", "\(k.ad), \(k.dal)"); if proje.hafif { satir("Kod", "Derlenirken GitHub'dan alınır") } }
-                    if !proje.cerceveli { satir("En düşük iOS", proje.enDusuk) }
-                    if !proje.cerceveli { satir("Kod dosyası", "\(proje.kaynaklar.count)") }
-                    if !proje.eksikModuller.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Apple modülleri"); Text(proje.eksikModuller.joined(separator: ", ")).foregroundStyle(.secondary) } }
+                    if !proje.cerceveli, !proje.apk { satir("En düşük iOS", proje.enDusuk) }
+                    if !proje.cerceveli, !proje.apk { satir("Kod dosyası", "\(proje.kaynaklar.count)") }
+                    if !proje.apk, !proje.eksikModuller.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Apple modülleri"); Text(proje.eksikModuller.joined(separator: ", ")).foregroundStyle(.secondary) } }
                 }
                 .font(.subheadline)
             }
     }
 
+    private var ayarNotu: String {
+        if proje.apk, !proje.kimlikUygun { return "Uygulama kimliği com.ornek.uygulama biçimindedir. Türkçe harf ve tire olmaz, noktadan sonra harf gelir." }
+        if !Proje.surumGecerli(proje.surum) { return "Sürüm yalnızca sayı ve noktadan oluşur, örneğin 1.2 ya da 1.2.3." }
+        let s = "Sürüm her yayından sonra kendiliğinden artar."
+        return !proje.macGerekli || proje.engelli ? s : s + " Uygulama içi güncelleme açıkken, Zipa'dan yayınladığın yeni sürüm uygulamanın içinde \"Güncelleme var\" diye sorulur."
+    }
     private var bosMetin: String {
+        if proje.apk { return mac.hesap == nil ? "APK GitHub'da derlenir. Bir kez GitHub'da derlemeyi ayarla." : "Derlemeye hazır. GitHub'da APK olarak derlenir, 2-20 dakika sürebilir." }
         if proje.engelli { return "Bu proje derlenemiyor. Aşağıdaki nota bak." }
-        if proje.macGerekli && mac.hesap == nil { return "Bu proje Xcode istiyor. Bir kez Mac'te derlemeyi ayarla." }
+        if proje.macGerekli && mac.hesap == nil { return "Bu proje Xcode istiyor. Bir kez GitHub'da derlemeyi ayarla." }
         if proje.cerceveli { return "Derlemeye hazır. \(proje.tur) projesi GitHub'daki Mac'te önce iOS'a hazırlanır, 5-25 dakika sürebilir." }
         return proje.macGerekli ? "Derlemeye hazır. GitHub'daki Mac'te birkaç dakika sürer." : "Derlemeye hazır. Bu telefonda birkaç saniye sürer."
     }
@@ -138,9 +157,12 @@ struct ProjeEkrani: View {
     private var dugmeler: some View {
         HStack(spacing: 12) {
             if proje.macGerekli && !proje.engelli && mac.hesap == nil {
-                genis("Mac'te derlemeyi ayarla", "desktopcomputer") { sayfa = .mac }.buttonStyle(.borderedProminent)
+                genis("GitHub'da derlemeyi ayarla", "desktopcomputer") { sayfa = .mac }.buttonStyle(.borderedProminent)
             } else if calisiyor {
                 Button(role: .destructive) { iptalMi = true } label: { Label("İptal et", systemImage: "xmark").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            } else if proje.apk, let ipa {
+                ShareLink(item: ipa) { Label("APK'yı paylaş", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                genis("Yayınla", "paperplane.fill") { sayfa = .yayinla }.buttonStyle(.bordered)
             } else if let u = derleyici.kurulacak, ipa != nil {
                 genis("Telefona kur", "arrow.down.app.fill") { kurulum.ayarla(u); sayfa = .kur }.buttonStyle(.borderedProminent)
                 genis("Yayınla", "paperplane.fill") { sayfa = .yayinla }.buttonStyle(.bordered)
@@ -167,13 +189,13 @@ struct ProjeEkrani: View {
                     Button { depo.kaydet(proje); derleyici.yenidenImzala(proje, m, hesap: h) } label: { Label("Yeni telefonlar için yeniden imzala", systemImage: "signature") }.disabled(calisiyor)
                 }
             }
-            if !Derleyici.kayitlar(proje.id).isEmpty { Button { sayfa = .onceki } label: { Label("Önceki sürümler", systemImage: "clock.arrow.circlepath") }.disabled(calisiyor) }
+            if !Derleyici.kayitlar(proje.isNo).isEmpty { Button { sayfa = .onceki } label: { Label("Önceki sürümler", systemImage: "clock.arrow.circlepath") }.disabled(calisiyor) }
             if proje.depo != nil, mac.hesap != nil {
                 Button { yeniKod(derle: false) } label: { Label("Son kodu GitHub'dan al", systemImage: "arrow.triangle.2.circlepath") }.disabled(calisiyor || depo.aciliyor)
             }
             Section {
-                if let ipa { ShareLink(item: ipa) { Label("IPA'yı paylaş", systemImage: "square.and.arrow.up") } }
-                if let u = derleyici.kurulacak, ipa != nil { Button { kurulum.ayarla(u); sayfa = .arkadas } label: { Label("Yanındaki arkadaşına kur", systemImage: "person.line.dotted.person") } }
+                if let ipa { ShareLink(item: ipa) { Label(proje.apk ? "APK'yı paylaş" : "IPA'yı paylaş", systemImage: "square.and.arrow.up") } }
+                if !proje.apk, let u = derleyici.kurulacak, ipa != nil { Button { kurulum.ayarla(u); sayfa = .arkadas } label: { Label("Yanındaki arkadaşına kur", systemImage: "person.line.dotted.person") } }
             }
             Button(role: .destructive) { silinsinMi = true } label: { Label("Projeyi sil", systemImage: "trash") }.disabled(calisiyor)
         } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Seçenekler")
@@ -182,15 +204,17 @@ struct ProjeEkrani: View {
     private var is_: Derlenecek { proje.macGerekli ? mac.hesap.map { .mac(proje, $0) } ?? .proje(proje) : .proje(proje) }
     private func derle() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if proje.apk, let m = mac.hesap { proje.apkHazirla(m.depo) }
         depo.kaydet(proje) // seçilen ad ve Bundle ID Mac'e zipa.json ile gider
         derleyici.basla(is_, ad: proje.ad.trimmingCharacters(in: .whitespaces), kimlik: proje.kimlik)
     }
     static func silmeNotu(_ p: Proje) -> String {
-        p.yerelDegisti ? (p.depo == nil ? "Proje yalnızca bu telefonda duruyor. Silersen kodu da gider. Saklamak istiyorsan önce GitHub'a yükle." : "Zipa'da yaptığın ve GitHub'a yüklemediğin değişiklikler gider.") : p.depo != nil ? "Zipa'daki kopyası silinir. GitHub'daki kod yerinde kalır." : "Zipa'daki kopyası silinir. Zip dosyan yerinde kalır."
+        p.yerelDegisti ? (p.depo == nil ? "Proje yalnızca bu telefonda duruyor. Silersen kodu da gider. Saklamak istiyorsan önce GitHub'a yükle ya da zip olarak dışa aktar." : "Zipa'da yaptığın ve GitHub'a yüklemediğin değişiklikler gider.") : p.depo != nil ? "Zipa'daki kopyası silinir. GitHub'daki kod yerinde kalır." : "Zipa'daki kopyası silinir. Zip dosyan yerinde kalır."
     }
     /// Dosyalar ekranından dönünce projenin güncel hâli gelir
     private func tazele() {
         if let g = depo.projeler.first(where: { $0.id == proje.id }) { proje = g }
+        if proje.bilgi["hedefler"] == nil { depo.okunacak.insert(proje.id) } // 0.1.41 ve öncesinde eklenmiş proje: Android'i de tanınsın
         guard depo.okunacak.contains(proje.id) else { return }
         okunuyor = true
         Task { await depo.yenidenOku(proje.id); if let g = depo.projeler.first(where: { $0.id == proje.id }) { proje = g }; okunuyor = false }

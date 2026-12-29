@@ -12,7 +12,29 @@ struct Proje: Identifiable {
 
     /// Kullanıcının Zipa'da değiştirdiği ad ve Bundle ID, projedekinin önüne geçer
     var ad: String { get { bilgi["secilenAd"] as? String ?? yazi("ad") } set { bilgi["secilenAd"] = newValue } }
-    var kimlik: String { get { bilgi["secilenKimlik"] as? String ?? yazi("kimlik") } set { bilgi["secilenKimlik"] = newValue } }
+    /// Bundle ID ya da Android'deki uygulama kimliği
+    var kimlik: String {
+        get { apk ? bilgi["secilenApkKimlik"] as? String ?? bilgi["apkKimlik"] as? String ?? ProjeBilgi.androidKimligi(bilgi["secilenKimlik"] as? String ?? yazi("kimlik")) : bilgi["secilenKimlik"] as? String ?? yazi("kimlik") }
+        set { bilgi[apk ? "secilenApkKimlik" : "secilenKimlik"] = newValue }
+    }
+    var kimlikUygun: Bool { apk ? ProjeBilgi.androidKimligiGecerli(kimlik) : Derleyici.kimlikGecerli(kimlik) }
+
+    // MARK: iPhone mu, Android mi
+    /// Bu projeden derlenebilenler: "ios", "apk"
+    var hedefler: [String] { let l = liste("hedefler"); return l.isEmpty ? ["ios"] : l }
+    var ikisiDe: Bool { hedefler.count > 1 }
+    /// Şu an Android tarafına mı bakılıyor?
+    var apk: Bool { get { hedefler == ["apk"] || (ikisiDe && bilgi["seciliHedef"] as? String == "apk") } set { bilgi["seciliHedef"] = newValue ? "apk" : "ios" } }
+    /// Derlemeler iPhone ve Android için ayrı ayrı durur
+    static let apkEki = "-apk"
+    static func projeNo(_ isNo: String) -> String { isNo.hasSuffix(apkEki) ? String(isNo.dropLast(apkEki.count)) : isNo }
+    var isNo: String { apk ? id + Self.apkEki : id }
+    /// APK derlemesinin tarife yazılan bilgisi. Sürüm numarası (kod) zamanla hep artar, Android buna bakar.
+    mutating func apkHazirla(_ depo: String) {
+        let k = kimlik.trimmingCharacters(in: .whitespaces)
+        bilgi["apk"] = ["kimlik": k, "ad": ad.trimmingCharacters(in: .whitespaces), "surum": surum, "kod": Int(Date().timeIntervalSince1970 / 60), "adres": guncelleme ? "https://raw.githubusercontent.com/\(depo)/main/yayin/\(k)/android.json" : ""] as [String: Any]
+    }
+    var apkKodu: Int { (bilgi["apk"] as? [String: Any])?["kod"] as? Int ?? 0 }
 
     var guncelleme: Bool { get { bilgi["guncelleme"] as? String != "kapali" } set { bilgi["guncelleme"] = newValue ? "acik" : "kapali" } }
 
@@ -20,7 +42,10 @@ struct Proje: Identifiable {
     /// Flutter, React Native, Capacitor ya da web projesi: Mac'te önce iOS projesine çevrilir
     var cerceveli: Bool { bilgi["cerceve"] != nil }
     /// Zipa'da seçilen sürüm. Her yayından sonra kendiliğinden artar.
-    var surum: String { get { bilgi["secilenSurum"] as? String ?? yazi("surum") } set { bilgi["secilenSurum"] = newValue } }
+    var surum: String {
+        get { bilgi[apk ? "secilenApkSurum" : "secilenSurum"] as? String ?? (apk ? bilgi["apkSurum"] as? String : nil) ?? yazi("surum") }
+        set { bilgi[apk ? "secilenApkSurum" : "secilenSurum"] = newValue }
+    }
     static func surumGecerli(_ s: String) -> Bool { s.range(of: #"^\d{1,6}(\.\d{1,6}){0,2}$"#, options: .regularExpression) != nil }
     /// 1.0 → 1.0.1, 2.3.9 → 2.3.10
     static func sonraki(_ s: String) -> String {
@@ -62,9 +87,9 @@ struct Proje: Identifiable {
     var notlar: [ProjeNotu] { (bilgi["notlar"] as? [[String: String]] ?? []).map { ProjeNotu(tur: $0["tur"] ?? "", metin: $0["metin"] ?? "") } }
 
     /// Hiçbir yolda derlenemeyecek projeler
-    var engelli: Bool { kaynaklar.isEmpty || notlar.contains { $0.tur == "engel" } }
+    var engelli: Bool { !apk && (kaynaklar.isEmpty || notlar.contains { $0.tur == "engel" }) }
     /// Apple modülü, widget, storyboard gibi telefondaki derleyicinin yapamadığı bir şey varsa Xcode gerekir
-    var macGerekli: Bool { !eksikModuller.isEmpty || notlar.contains { $0.tur == "olmaz" || $0.metin.hasPrefix("Eklenti") } }
+    var macGerekli: Bool { apk || !eksikModuller.isEmpty || notlar.contains { $0.tur == "olmaz" || $0.metin.hasPrefix("Eklenti") } }
 
     /// Projenin kullandığı ama Zipa'nın içinde bulunmayan modüller. Apple SDK'sı eklenene kadar SwiftUI, UIKit gibi hepsi buraya düşer.
     var eksikModuller: [String] {
@@ -152,25 +177,35 @@ final class ProjeDeposu: ObservableObject {
     /// Sonucu ekrana taşıyan ekleme: hata listede görünür, başarılıysa proje açılır
     func ekleVeAc(_ zip: URL, sil: Bool = false) async {
         hata = ""
-        do { acilacak = try await ekle(zip) } catch { hata = error.localizedDescription }
+        do { acilacak = try await ekle(zip) } catch let e as UstuneYazma { ustuneYazilacak = Bekleyen(zip: zip, sil: sil, ad: e.ad); return } catch { hata = error.localizedDescription }
         if sil { try? FileManager.default.removeItem(at: zip) }
+    }
+    /// Listedeki projede GitHub'a yüklenmemiş değişiklik var; zip onu silmesin diye sorulur
+    struct UstuneYazma: Error { let ad: String }
+    struct Bekleyen { let zip: URL, sil: Bool, ad: String }
+    @Published var ustuneYazilacak: Bekleyen?
+    /// ayri: listedekine dokunmadan yanına ekler, ayri değilse onun yerine koyar. nil: vazgeçildi
+    func ustuneYaz(_ b: Bekleyen, ayri: Bool?) async {
+        ustuneYazilacak = nil
+        if let ayri { do { acilacak = try await ekle(b.zip, onayli: true, ayri: ayri) } catch { hata = error.localizedDescription } }
+        if b.sil { try? FileManager.default.removeItem(at: b.zip) }
     }
 
     /// Zip'i açar, projeyi çevirir ve listeye ekler
-    func ekle(_ zip: URL) async throws -> String {
+    func ekle(_ zip: URL, onayli: Bool = false, ayri: Bool = false) async throws -> String {
         aciliyor = true; defer { aciliyor = false }
-        return try await kur(ad: zip.deletingPathExtension().lastPathComponent, kaynak: nil, sha: nil, agac: nil, hafif: false, artir: false) { u in
+        return try await kur(ad: zip.deletingPathExtension().lastPathComponent, kaynak: nil, sha: nil, agac: nil, hafif: false, artir: false, yepyeni: ayri, onayli: onayli) { u in
             let izin = zip.startAccessingSecurityScopedResource(); defer { if izin { zip.stopAccessingSecurityScopedResource() } }
             var okuma: NSError?, c: UnsafeMutablePointer<CChar>?
             NSFileCoordinator().coordinate(readingItemAt: zip, options: .withoutChanges, error: &okuma) { z in c = zipa_proje_ac(z.path, u.path) }
             if let okuma { throw okuma }
-            return try Self.coz(c)
+            return try DisaAktar.geriAl(u, try Self.coz(c))
         }
     }
 
     /// Aynı proje yeniden gelirse kaynakları yenilenir; seçilen ad, kimlik ve önceki derlemeler korunur.
-    private func kur(ad zipAdi: String, kaynak nereden: GitHubKaynagi?, sha: String?, agac: DepoAgaci?, hafif: Bool, artir: Bool, yepyeni: Bool = false, doldur: @escaping (URL) throws -> [String: Any]) async throws -> String {
-        let eskiler = projeler, derlenen = Dictionary(uniqueKeysWithValues: eskiler.compactMap { p in Derleyici.sonSurum(p.id).map { (p.id, $0) } })
+    private func kur(ad zipAdi: String, kaynak nereden: GitHubKaynagi?, sha: String?, agac: DepoAgaci?, hafif: Bool, artir: Bool, yepyeni: Bool = false, onayli: Bool = true, doldur: @escaping (URL) throws -> [String: Any]) async throws -> String {
+        let eskiler = projeler, derlenen = Dictionary(uniqueKeysWithValues: eskiler.compactMap { p in Derleyici.sonSurum(p.isNo).map { (p.id, $0) } })
         let (id, eski) = try await Task.detached(priority: .userInitiated) { () throws -> (String, String?) in
             let fm = FileManager.default
             try fm.createDirectory(at: Self.kok, withIntermediateDirectories: true)
@@ -186,13 +221,17 @@ final class ProjeDeposu: ObservableObject {
                 if tahmin.contains("ad") { b["ad"] = nereden?.ad ?? (b["kok"] as? String == "." ? zipAdi : b["ad"]) }
                 if tahmin.contains("kimlik") { b["kimlik"] = ProjeBilgi.kimlikOner(b["ad"] as? String ?? "") }
                 let ayni = yepyeni ? nil : eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
+                if let e = ayni, !onayli, e.yerelDegisti { throw UstuneYazma(ad: e.ad) }
                 if let e = ayni { Self.koru(e.bilgi, &b) }
                 // Yeni kodun sürümü daha ilerideyse o kullanılır
-                if let s = ayni?.bilgi["secilenSurum"] as? String, s.compare(b["surum"] as? String ?? "0", options: .numeric) == .orderedDescending { b["secilenSurum"] = s }
+                for (secilen, kod) in [("secilenSurum", "surum"), ("secilenApkSurum", "apkSurum")] {
+                    if let s = ayni?.bilgi[secilen] as? String, s.compare((b[secilen] ?? b[kod] ?? b["surum"]) as? String ?? "0", options: .numeric) == .orderedDescending { b[secilen] = s }
+                }
                 if hafif { b["hafif"] = "1" }
                 var p = Proje(klasor: yeni, bilgi: b)
                 if hafif, !p.macGerekli || p.engelli { throw TamGerekli() }
                 if artir, let e = ayni, let s = derlenen[e.id], p.surum.compare(s, options: .numeric) != .orderedDescending { p.surum = Proje.sonraki(s) }
+                if let j = p.bilgi.removeValue(forKey: DisaAktar.agacAnahtari) as? Data { try j.write(to: yeni.appendingPathComponent("agac.json")) }
                 if var a = agac { if !hafif { a.esitle(p.depoKoku) }; try a.kaydet(yeni) }
                 p.bilgi["depoKoku"] = p.depoKokuAdi // kökte tek klasör kalsa da değişmesin
                 try Self.yaz(p)
@@ -206,7 +245,7 @@ final class ProjeDeposu: ObservableObject {
     }
     /// Kullanıcının Zipa'da seçtikleri yeni tarife geçer
     nonisolated private static func koru(_ e: [String: Any], _ b: inout [String: Any]) {
-        for k in ["secilenAd", "secilenKimlik", "guncelleme"] { b[k] = e[k] }
+        for k in ["secilenAd", "secilenKimlik", "secilenApkKimlik", "guncelleme", "seciliHedef"] where b[k] == nil { b[k] = e[k] }
         // Projede Bundle ID yoksa ilk önerilen kalır; değişirse telefonda ikinci bir uygulama olurdu
         if (b["tahmin"] as? [String] ?? []).contains("kimlik"), let k = e["kimlik"] as? String, !k.isEmpty { b["kimlik"] = k }
     }

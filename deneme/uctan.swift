@@ -73,6 +73,33 @@ let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInf
         }
         if s != .basit { try Derleyici.ziple(p.klasor).write(to: cikti.appendingPathComponent("\(s.rawValue).zip")) }
     }
+    print("== Android")
+    var moto = try await al("mglabs36/motoplay", "main"); try dogru(moto.apk && !moto.ikisiDe && moto.macGerekli && !moto.engelli && moto.kimlik == "com.motoplay.app" && moto.kimlikUygun, "MotoPlay Android projesi")
+    moto.apkHazirla(hesap.depo); depo.kaydet(moto); try dogru(moto.apkKodu > 29_000_000 && (moto.bilgi["apk"] as? [String: Any])?["kimlik"] as? String == "com.motoplay.app", "APK tarifi")
+    var maas = try await al("mglabs36/maas-hesapla", "main"); try dogru(maas.ikisiDe && !maas.apk && maas.kimlik == "com.mglabs.maashesapla.ios", "Maaş Hesapla iPhone tarafı")
+    maas.surum = "9.1"; maas.apk = true; maas.surum = "3.2"; try dogru(maas.kimlik == "com.mglabs.maashesapla" && maas.isNo == maas.id + "-apk" && maas.surum == "3.2", "Maaş Hesapla Android tarafı"); depo.kaydet(maas)
+    maas = try await al("mglabs36/maas-hesapla", "main"); try dogru(maas.apk && maas.surum == "3.2", "kod yenilenince Android seçimi durdu"); maas.apk = false; try dogru(maas.surum == "9.1", "iPhone sürümü durdu"); depo.kaydet(maas)
+    // 0.1.41 ile eklenmiş büyük proje: Gradle dosyaları sonradan iner
+    if maas.hafif { print("  hafif") }
+    maas.bilgi["hedefler"] = nil; depo.kaydet(maas); depo.okunacak.insert(maas.id); await depo.yenidenOku(maas.id); try dogru(depo.projeler.first { $0.id == maas.id }!.ikisiDe, "eski kayıt yeniden okundu")
+
+    print("== Dışa aktarma ve geri ekleme")
+    func disari(_ p: Proje) async throws -> URL { let z = try await DisaAktar.hazirla(p, b); print("  \(z.lastPathComponent), \((try FileManager.default.attributesOfItem(atPath: z.path)[.size] as? Int ?? 0) >> 10) KB"); return z }
+    func geri(_ z: URL, ayri: Bool = false) async throws -> Proje { let i = try await depo.ekle(z, onayli: true, ayri: ayri); return depo.projeler.first { $0.id == i }! }
+    var yl = try await al("mglabs36/3310-yilan-oyunu", "main"); let ylAgac = yl.agac!
+    try depo.dosyaYaz(yl.id, "README.md", Data("ek ş\n".utf8), yeni: false); let silinecek = ylAgac.dosyalar.keys.filter { $0.hasSuffix(".md") && $0 != "README.md" || $0.hasSuffix(".yml") }.sorted().first; if let s = silinecek { try depo.dosyaSil(yl.id, s) }
+    yl = depo.projeler.first { $0.id == yl.id }!; yl.ad = "Yılan: Şahane/2"; yl.kimlik = "com.mglabs.yilan2"; yl.surum = "7.8"; yl.apk = true; yl.surum = "1.9"; depo.kaydet(yl)
+    let yz = try await disari(yl); _ = try await atmali("yüklenmemiş değişikliğin üstüne sormadan yazma") { _ = try await depo.ekle(yz) }
+    var g2 = try await geri(yz, ayri: true); try dogru(g2.id != yl.id && depo.projeler.contains { $0.id == yl.id }, "ayrı eklendi")
+    try dogru(g2.ad == yl.ad && g2.kimlik == yl.kimlik && g2.surum == "1.9" && g2.apk && g2.depo == yl.depo && g2.sha == yl.sha && g2.yerelDegisti && g2.silinenler == yl.silinenler, "seçimler ve GitHub bağlantısı geri geldi: \(g2.silinenler)"); g2.apk = false; try dogru(g2.surum == "7.8" && g2.kimlik == "com.mglabs.yilan2", "iPhone seçimleri")
+    try dogru(g2.agac!.degisenler(g2.depoKoku).map(\.precomposedStringWithCanonicalMapping) == ["README.md"] && !FileManager.default.fileExists(atPath: g2.depoKoku.appendingPathComponent(DisaAktar.dosyaAdi).path), "yalnızca değişen dosya değişik görünüyor: \(g2.agac!.degisenler(g2.depoKoku).prefix(5))")
+    depo.sil(g2)
+    // Büyük depo: telefonda olmayan kod GitHub'dan tamamlanır
+    let mz = try await disari(muzik), mg = try await geri(mz, ayri: true); try dogru(!mg.hafif && mg.ad == muzik.ad && mg.kimlik == muzik.kimlik && !mg.yerelDegisti && mg.silinenler.isEmpty && mg.agac!.degisenler(mg.depoKoku) == [], "büyük proje eksiksiz döndü"); depo.sil(mg)
+    // GitHub'da olmayan proje
+    let yerel = depo.projeler.first { $0.depo == nil }!, lz = try await disari(yerel), lg = try await geri(lz, ayri: true)
+    let l1 = Set(DepoAgaci.yereller(yerel.depoKoku).map(\.precomposedStringWithCanonicalMapping)), l2 = Set(DepoAgaci.yereller(lg.depoKoku).map(\.precomposedStringWithCanonicalMapping)); try dogru(l1 == l2 && lg.ad == yerel.ad && lg.kimlik == yerel.kimlik && lg.tur == yerel.tur, "yerel proje aynen döndü"); depo.sil(lg)
+    let yy = try await geri(lz); try dogru(!depo.projeler.contains { $0.id == yerel.id } && yy.ad == yerel.ad, "yerine kondu")
     print("== Önceki derlemeler")
     let fm = FileManager.default, kd = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("derlemeler/\(y2.id)")
     try? fm.removeItem(at: kd); try fm.createDirectory(at: kd, withIntermediateDirectories: true); try Data("ipa".utf8).write(to: kd.appendingPathComponent("A.ipa")); try JSONEncoder().encode(Derleyici.Kayit(dosya: "A.ipa", ad: "A", kimlik: "a.b", surum: "1.5", yayin: 1000, imzali: true, yazi: "")).write(to: kd.appendingPathComponent("kayit.json"))

@@ -16,7 +16,7 @@ struct OncekiSurumlerEkrani: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Sürüm \(r.surum)").font(.headline)
-                                Text("\(r.tarih.formatted(date: .abbreviated, time: .shortened)), \(Derleyici.boy(proje.id, r) >> 20) MB, \(r.imzali ? "Ad Hoc" : "imzasız")").font(.caption).foregroundStyle(.secondary)
+                                Text("\(r.tarih.formatted(date: .abbreviated, time: .shortened)), \(Derleyici.boy(proje.isNo, r) >> 20) MB, \(proje.apk ? "APK" : r.imzali ? "Ad Hoc" : "imzasız")").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if secili == r.yayin { Label("Seçili", systemImage: "checkmark").font(.subheadline).foregroundStyle(.secondary) }
@@ -24,8 +24,8 @@ struct OncekiSurumlerEkrani: View {
                         }
                         .deleteDisabled(secili == r.yayin)
                     }
-                    .onDelete { i in for x in i { Derleyici.kayitSil(proje.id, liste[x]) }; yenile() }
-                } footer: { Text("Son üç derleme saklanır. Döndükten sonra **Telefona kur**'a bas. Uygulamanın içindeki verilerin kalır, ama eski sürüm yeni sürümün kaydettiklerini okuyamayabilir.") }
+                    .onDelete { i in for x in i { Derleyici.kayitSil(proje.isNo, liste[x]) }; yenile() }
+                } footer: { Text(proje.apk ? "Son üç derleme saklanır. Android eski sürümü yenisinin üstüne kurmaz: telefondakini önce silmek gerekir, içindeki veriler de gider." : "Son üç derleme saklanır. Döndükten sonra **Telefona kur**'a bas. Uygulamanın içindeki verilerin kalır, ama eski sürüm yeni sürümün kaydettiklerini okuyamayabilir.") }
             }
             .navigationTitle("Önceki sürümler").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { kapat() } } }
@@ -33,5 +33,5 @@ struct OncekiSurumlerEkrani: View {
         }
         .presentationDetents([.medium, .large])
     }
-    private func yenile() { liste = Derleyici.kayitlar(proje.id) }
+    private func yenile() { liste = Derleyici.kayitlar(proje.isNo) }
 }

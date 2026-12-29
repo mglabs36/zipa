@@ -164,7 +164,7 @@ extension ProjeDeposu {
     func dosyaOku(_ id: String, _ yol: String) async throws -> Data {
         let (p, u) = try bul(id, yol)
         guard var a = p.agac, let d = a.eslesen(yol), d.bos == true, ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size]) as? Int) == 0 else { return try Data(contentsOf: u) }
-        guard let k = p.depo, let m = MacDeposu.ortak.hesap else { throw Sorun("Bu dosya GitHub'da, telefonda yok. Ayarlar'dan Mac'te derlemeyi ayarla.") }
+        guard let k = p.depo, let m = MacDeposu.ortak.hesap else { throw Sorun("Bu dosya GitHub'da, telefonda yok. Ayarlar'dan GitHub'da derlemeyi ayarla.") }
         guard d.boy < 10 << 20 else { throw Sorun("Bu dosya telefonda açılamayacak kadar büyük.") }
         let v = try await MacBaglantisi(m).dosya(k.depo, d.sha); try v.write(to: u, options: .atomic)
         a = p.agac ?? a; for y in [yol, yol.precomposedStringWithCanonicalMapping, yol.decomposedStringWithCanonicalMapping] { a.dosyalar[y]?.bos = nil }; try a.kaydet(p.klasor)
@@ -206,9 +206,10 @@ extension ProjeDeposu {
     func yenidenOku(_ id: String) async {
         guard okunacak.remove(id) != nil, let p = projeler.first(where: { $0.id == id }) else { return }
         let kaynak = p.klasor.appendingPathComponent("kaynak").path
+        if p.hafif, p.bilgi["hedefler"] == nil, let m = MacDeposu.ortak.hesap { try? await MacBaglantisi(m).eksikleriIndir(p) }
         guard let b = try? await Task.detached(operation: { try ProjeDeposu.coz(zipa_proje_oku(kaynak)) }).value, var y = projeler.first(where: { $0.id == id }) else { return }
         var yeni = b
-        for k in ["secilenAd", "secilenKimlik", "secilenSurum", "guncelleme", "kaynakDepo", "hafif", "yerelDegisti", "silinen", "depoKoku"] { yeni[k] = y.bilgi[k] }
+        for k in ["secilenAd", "secilenKimlik", "secilenSurum", "secilenApkKimlik", "secilenApkSurum", "seciliHedef", "apk", "guncelleme", "kaynakDepo", "hafif", "yerelDegisti", "silinen", "depoKoku"] { yeni[k] = y.bilgi[k] }
         // Tahmin edilen ad ve kimlik düzenlemeyle değişmesin
         for k in b["tahmin"] as? [String] ?? [] { yeni[k] = y.bilgi[k] ?? yeni[k] }
         if b["tur"] as? String == "Kaynak klasörü" { yeni["ad"] = y.bilgi["ad"] }

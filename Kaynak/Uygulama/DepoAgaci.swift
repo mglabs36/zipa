@@ -62,16 +62,16 @@ struct DepoAgaci: Codable, Equatable {
     /// Projeyi tanımaya yeten dosyalar. Çok fazlaysa nil: o zaman deponun tamamı iner.
     func gerekliler() -> [String]? {
         let godot = dosyalar.keys.contains { $0.hasSuffix("project.godot") }
-        let kod: Set<String> = ["swift", "m", "mm", "c", "cpp", "h"], ayar: Set<String> = ["yml", "yaml", "plist", "pbxproj", "entitlements", "xcconfig", "godot", "cfg", "xcworkspacedata", "webmanifest"]
-        let adlar: Set<String> = ["package.json", "app.json", "manifest.json", "capacitor.config.json", "capacitor.config.ts", "capacitor.config.js", "index.html", "config.xml", "Contents.json", "zipa-once.sh", "zipa-sonra.sh", "Podfile", "VERSION"]
+        let kod: Set<String> = ["swift", "m", "mm", "c", "cpp", "h"], ayar: Set<String> = ["yml", "yaml", "plist", "pbxproj", "entitlements", "xcconfig", "godot", "cfg", "xcworkspacedata", "webmanifest", "gradle", "kts"]
+        let adlar: Set<String> = ["package.json", "app.json", "manifest.json", "capacitor.config.json", "capacitor.config.ts", "capacitor.config.js", "index.html", "config.xml", "Contents.json", "zipa-once.sh", "zipa-sonra.sh", "Podfile", "VERSION", "AndroidManifest.xml", "strings.xml", "zipa-android-once.sh", "zipa-android-sonra.sh"]
         var l = dosyalar.filter { y, d in
             let ad = (y as NSString).lastPathComponent, u = (ad as NSString).pathExtension
-            if d.boy > 1 << 20 || y.contains("node_modules/") || y.contains("Pods/") { return false }
+            if d.boy > 1 << 20 || y.contains("node_modules/") || y.contains("Pods/") || (ad == "strings.xml" && !y.contains("/values/")) { return false }
             return adlar.contains(ad) || (ayar.contains(u) && !(godot && u == "yml")) || (!godot && kod.contains(u))
         }.map(\.key)
         let resim = dosyalar.filter { y, d in
             let ad = (y as NSString).lastPathComponent.lowercased()
-            return ad.hasSuffix(".png") && d.boy < 3 << 20 && !y.contains("node_modules/") && (y.contains(".appiconset/") || ["icon", "logo", "simge"].contains { ad.contains($0) })
+            return ad.hasSuffix(".png") && d.boy < 3 << 20 && !y.contains("node_modules/") && (y.contains(".appiconset/") || ["icon", "logo", "simge", "ic_launcher"].contains { ad.contains($0) })
         }.sorted { $0.value.boy > $1.value.boy }.prefix(12).map(\.key)
         l += resim
         return l.count > 400 ? nil : l
@@ -79,8 +79,8 @@ struct DepoAgaci: Codable, Equatable {
 
     /// Dalın sürümünün yazdığı dosya: en üstteki, eşitse en kesin olan
     func surumDosyasi() -> String? {
-        let sira = ["project.yml", "project.yaml", "project.pbxproj", "export_presets.cfg", "project.godot", "pubspec.yaml", "app.json", "package.json"]
-        return dosyalar.keys.filter { y in sira.contains((y as NSString).lastPathComponent) && !y.contains("node_modules/") && !y.contains("Pods") }.min { a, b in
+        let sira = ["project.yml", "project.yaml", "project.pbxproj", "export_presets.cfg", "project.godot", "pubspec.yaml", "app.json", "package.json", "build.gradle.kts", "build.gradle"]
+        return dosyalar.keys.filter { y in sira.contains((y as NSString).lastPathComponent) && !y.contains("node_modules/") && !y.contains("Pods") && (!y.contains("build.gradle") || y.contains("app/build.gradle")) }.min { a, b in
             func deger(_ y: String) -> (Int, Int) {
                 let ad = (y as NSString).lastPathComponent, derin = y.split(separator: "/").count - (ad == "project.pbxproj" ? 1 : 0)
                 return (derin, sira.firstIndex(of: ad) ?? 99)
@@ -95,6 +95,7 @@ struct DepoAgaci: Codable, Equatable {
         case "project.yml", "project.yaml": d = [#"MARKETING_VERSION"?:\s*["']?([0-9.]+)"#, #"CFBundleShortVersionString"?:\s*["']?([0-9.]+)"#]
         case "export_presets.cfg": d = [#"application/short_version="([0-9.]+)"#]
         case "project.godot": d = [#"config/version="([0-9.]+)"#]
+        case "build.gradle", "build.gradle.kts": d = [#"versionName\s*[=(]?\s*["']([0-9.]+)["']"#]
         case "pubspec.yaml": d = [#"(?m)^version:\s*["']?([0-9.]+)"#]
         default: d = [#""version"\s*:\s*"([0-9.]+)"#]
         }

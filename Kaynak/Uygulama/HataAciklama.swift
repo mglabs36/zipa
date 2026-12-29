@@ -3,6 +3,15 @@ import Foundation
 /// Sık görülen derleme hatalarının Türkçe açıklaması ve yapılacak iş
 enum HataAciklama {
     private static let liste: [(String, String)] = [
+        (#"Android Gradle [Pp]lugin çok eski"#, "Projedeki Android Gradle Plugin sürümünü en az 7.0 yap. build.gradle dosyasında `com.android.application` satırında yazar."),
+        (#"Unresolved reference:? '?([A-Za-z0-9_]+)"#, "**$1** tanımlı değil. Adı yanlış yazılmış, `import` satırı eksik ya da kütüphanesi eklenmemiş."),
+        (#"error: cannot find symbol[\s\S]{0,300}?symbol:\s+\w+ ([A-Za-z0-9_]+)"#, "**$1** tanımlı değil. Adı yanlış yazılmış ya da `import` satırı eksik."),
+        (#"Could not find ([\w.-]+:[\w.-]+:[\w.-]+)"#, "**$1** kütüphanesi bulunamadı. Adını, sürümünü ve settings.gradle'daki depoları (google, mavenCentral) kontrol et."),
+        (#"resource ((?:string|drawable|color|style|mipmap|layout)/[\w.]+)[^\n]*not found"#, "**$1** kaynağı projede yok. res klasöründe adı doğru mu bak."),
+        (#"uses-sdk:minSdkVersion (\d+) cannot be smaller than version (\d+)"#, "Bir kütüphane en az $2 istiyor. build.gradle'da `minSdk` değerini $2 yap."),
+        (#"Namespace not specified"#, "build.gradle dosyasında `namespace` satırı eksik."),
+        (#"google-services\.json is missing"#, "**google-services.json** projede yok. Firebase kullanan projede app klasöründe durmalı."),
+        (#"OutOfMemoryError|Java heap space"#, "Derleme belleğe sığmadı. Projedeki büyük dosyaları azalt."),
         (#"No such module '([^']+)'"#, "**$1** kütüphanesi bulunamadı. Paket ya da Podfile listesine eklenmiş mi bak. Kendi modülünse adı doğru yazılmış mı kontrol et."),
         (#"cannot find type '([^']+)' in scope"#, "**$1** diye bir tür yok. Tanımlandığı dosya projede eksik ya da adı yanlış yazılmış."),
         (#"cannot find '([^']+)' in scope"#, "**$1** tanımlı değil. Adı yanlış yazılmış ya da tanımlandığı dosya projeye eklenmemiş."),
@@ -27,10 +36,10 @@ enum HataAciklama {
         (#"Because .* depends on [\s\S]{0,400}?version solving failed"#, "Flutter paketlerinin sürümleri uyuşmuyor. pubspec.yaml'daki sürümleri `any` ya da daha yeni yap."),
         (#"requires SDK version|The current Dart SDK version is"#, "Proje başka bir Flutter sürümü istiyor. pubspec.yaml'daki `sdk` aralığını genişlet."),
         (#"SCRIPT ERROR: Parse Error: ([^\n]+)"#, "Godot kodunda yazım hatası var: $1"),
-        (#"Database or disk is full|No space left on device"#, "Derleyen Mac'te yer kalmadı. Projedeki gereksiz büyük dosyaları çıkar."),
+        (#"Database or disk is full|No space left on device"#, "Derleyen makinede yer kalmadı. Projedeki gereksiz büyük dosyaları çıkar."),
         (#"Could not resolve package dependencies|failed to clone repository"#, "Swift paketlerinden biri indirilemedi. Paketin adresi yanlış ya da deposu gizli olabilir."),
-        (#"Could not resolve host|timed out|Connection reset"#, "Mac bir dosyayı internetten indiremedi. Çoğu kez geçicidir, yeniden derle."),
-        (#"HATA: (zipa-(?:once|sonra)\.sh) yarıda kaldı"#, "Projendeki **$1** hazırlık adımı hata verdi. Asıl neden günlükte, bu satırın hemen üstünde."),
+        (#"Could not resolve host|timed out|Connection reset"#, "Derleyen makine bir dosyayı internetten indiremedi. Çoğu kez geçicidir, yeniden derle."),
+        (#"HATA: (zipa-(?:android-)?(?:once|sonra)\.sh) yarıda kaldı"#, "Projendeki **$1** hazırlık adımı hata verdi. Asıl neden günlükte, bu satırın hemen üstünde."),
     ]
 
     /// En çok üç açıklama, listedeki sırayla

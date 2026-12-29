@@ -10,6 +10,18 @@ enum ProjeBilgi {
         return "com.mglabs." + (s.isEmpty ? "uygulama" : s)
     }
 
+    /// Android kimliği tire kabul etmez, her parçası harfle başlar
+    static func androidKimligi(_ k: String) -> String {
+        let p = k.split(separator: ".").map { s -> String in
+            let t = String(s.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" }); return t.first.map { $0.isLetter ? t : "a" + t } ?? "a"
+        }
+        return p.count > 1 ? p.joined(separator: ".") : "com.mglabs." + (p.first ?? "uygulama")
+    }
+    static func androidSurumu(_ api: Int) -> String {
+        let l = [24: "7", 25: "7.1", 26: "8", 27: "8.1", 28: "9", 29: "10", 30: "11", 31: "12", 32: "12L", 33: "13", 34: "14", 35: "15", 36: "16"]; return "Android " + (l[api] ?? "\(api - 20)")
+    }
+    static func androidKimligiGecerli(_ s: String) -> Bool { s.range(of: #"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"#, options: .regularExpression) != nil }
+
     /// Tarifteki yol, zip'ten açılan klasörün içinde mi kalıyor? kok ve yol o klasöre göredir.
     static func icinde(_ kok: String, _ yol: String) -> Bool {
         var derin = 0

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -129,7 +130,7 @@ struct MacBaglantisi: Sendable {
         await isiSil(try await isAc("deneme-" + UUID().uuidString))
     }
 
-    func gonder(_ zip: Data, gitti: (@Sendable (Double) -> Void)? = nil) async throws -> Int {
+    func gonder(_ zip: Data, apk: Bool = false, gitti: (@Sendable (Double) -> Void)? = nil) async throws -> Int {
         let kilitli = Self.gecici(); defer { try? FileManager.default.removeItem(at: kilitli) }
         try MacKilidi.kilitle(zip, h.anahtar, dosya: kilitli)
         // Tam bu sırada iptal edilirse numarası bilinmeyen bir iş kalmasın diye açma isteği yarıda kesilmez
@@ -137,13 +138,13 @@ struct MacBaglantisi: Sendable {
         do {
             try Task.checkCancellation()
             _ = try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=proje", dosya: kilitli, tur: "application/octet-stream", gitti: gitti)
-            _ = try await istek("POST", "/dispatches", govde: try veri(["event_type": "derle", "client_payload": ["id": String(no)]]))
+            _ = try await istek("POST", "/dispatches", govde: try veri(["event_type": "derle", "client_payload": ["id": String(no), "hedef": apk ? "apk" : "ios"]]))
             return no
         } catch { await isiSil(no); throw error }
     }
 
     /// Sonucu bekler. Hata verirse işi çağıran siler. Uygulama arka plana geçince bekleme durur, dönünce kaldığı yerden sürer.
-    func bekle(_ no: Int, durum: @MainActor (String) -> Void) async throws -> Data {
+    func bekle(_ no: Int, apk: Bool = false, durum: @MainActor (String) -> Void) async throws -> Data {
         var hatalar = 0
         while true {
             do {
@@ -151,7 +152,7 @@ struct MacBaglantisi: Sendable {
                 if let s = i.dosyalar.first(where: { $0.ad == "sonuc" || $0.ad == "hata" }) {
                     let inen = try await indir(s.adres, kabul: "application/octet-stream"); defer { try? FileManager.default.removeItem(at: inen) }
                     let ham = try Data(contentsOf: inen, options: .mappedIfSafe)
-                    guard let v = try? MacKilidi.ac(ham, h.anahtar) else { throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. Mac ayarlarından kilit anahtarını yeniden ekle.") }
+                    guard let v = try? MacKilidi.ac(ham, h.anahtar) else { throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. GitHub'da derleme ayarından kilit anahtarını yeniden ekle.") }
                     if s.ad == "hata" {
                         var tam = ""
                         if let g = i.dosyalar.first(where: { $0.ad == "gunluk" }), let ham = try? await istek("GET", g.adres, kabul: "application/octet-stream").0, let t = try? MacKilidi.ac(ham, h.anahtar) { tam = String(decoding: t, as: UTF8.self) }
@@ -161,13 +162,13 @@ struct MacBaglantisi: Sendable {
                     return v
                 }
                 switch i.durum {
-                case "bekliyor": await durum("Mac sırası bekleniyor…")
-                case "derleniyor": await durum("Mac derliyor…")
-                case "anahtar-yok": throw Sorun("Kilit anahtarı GitHub'a eklenmemiş. Mac ayarlarındaki 1. adımı yap.")
-                case "anahtar-yanlis": throw Sorun("GitHub'daki kilit anahtarı bu telefondakiyle aynı değil. Mac ayarlarından yeniden ekle.")
-                case "kod-yok": throw Sorun("GitHub kodu Mac'e veremedi. İndirme adresinin süresi dolmuş olabilir, yeniden dene.")
-                case "iptal": throw Sorun("GitHub şu an boş Mac bulamadı. Biraz sonra yeniden dene.")
-                case "durdu": throw Sorun("Mac'teki iş yarıda kaldı. Yeniden dene.")
+                case "bekliyor": await durum(apk ? "Sıra bekleniyor…" : "Mac sırası bekleniyor…")
+                case "derleniyor": await durum(apk ? "GitHub derliyor…" : "Mac derliyor…")
+                case "anahtar-yok": throw Sorun("Kilit anahtarı GitHub'a eklenmemiş. GitHub'da derleme ayarındaki 1. adımı yap.")
+                case "anahtar-yanlis": throw Sorun("GitHub'daki kilit anahtarı bu telefondakiyle aynı değil. GitHub'da derleme ayarından yeniden ekle.")
+                case "kod-yok": throw Sorun("GitHub projenin kodunu veremedi. İndirme adresinin süresi dolmuş olabilir, yeniden dene.")
+                case "iptal": throw Sorun("GitHub şu an boş \(apk ? "makine" : "Mac") bulamadı. Biraz sonra yeniden dene.")
+                case "durdu": throw Sorun("GitHub'daki iş yarıda kaldı. Yeniden dene.")
                 default: break
                 }
             } catch let e where e is URLError || e is GeciciHata {
@@ -206,16 +207,22 @@ struct MacBaglantisi: Sendable {
     }
 
     // MARK: yayın
-    private func surumBul(_ kimlik: String) async throws -> [String: Any]? { do { return json(try await istek("GET", "/releases/tags/yayin-\(kimlik)").0) } catch is YokHatasi { return nil } }
+    private func surumBul(_ etiket: String) async throws -> [String: Any]? { do { return json(try await istek("GET", "/releases/tags/\(etiket)").0) } catch is YokHatasi { return nil } }
 
     /// İmzalı uygulamayı yükler; önce dosya, sonra kurulum bilgisi, en son duyuru. Yarıda kalırsa eski yayın bozulmaz.
     func yayinla(_ u: KurulacakUygulama, not: String, ilerleme: @escaping @MainActor (Double) -> Void) async throws -> Yayin {
-        let ad = "\(u.yayin).ipa"
+        let ad = "\(u.yayin).\(u.kod == nil ? "ipa" : "apk")", etiket = "\(u.kod == nil ? "yayin" : "apk")-\(u.kimlik)"
+        var parmak: String?
+        if u.kod != nil {
+            parmak = try await ApkAnahtarDeposu.ortak.al().parmakIzi
+            // Başka anahtarla yayınlanmış bir uygulamaya bu güncelleme kurulamazdı
+            if let e = try await yayinOku(u.kimlik, apk: true), let i = e.imza, i != parmak { throw Sorun("Bu uygulama daha önce başka bir imza anahtarıyla yayınlanmış, telefonlar bu sürümü kabul etmez. Ayarlar'daki APK imzası bölümünden eski anahtarın yedeğini geri yükle. Yedeği yoksa eski yayını kaldırıp yeniden yayınla; herkesin uygulamayı silip yeniden kurması gerekir.") }
+        }
         var adres: String?
         for n in 1...3 where adres == nil {
             do {
-                var s = try await surumBul(u.kimlik)
-                if s == nil { s = json(try await istek("POST", "/releases", govde: try veri(["tag_name": "yayin-\(u.kimlik)", "name": u.ad, "body": "Zipa ile yayınlandı.", "prerelease": true, "make_latest": "false"])).0) }
+                var s = try await surumBul(etiket)
+                if s == nil { s = json(try await istek("POST", "/releases", govde: try veri(["tag_name": etiket, "name": u.kod == nil ? u.ad : u.ad + " (Android)", "body": "Zipa ile yayınlandı.", "prerelease": true, "make_latest": "false"])).0) }
                 guard let no = s?["id"] as? Int else { throw Sorun("GitHub'da yayın açılamadı.") }
                 for a in s?["assets"] as? [[String: Any]] ?? [] where a["name"] as? String == ad { if let i = a["id"] as? Int { _ = try await istek("DELETE", "/releases/assets/\(i)") } }
                 let y = json(try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=\(ad)", dosya: u.ipa, tur: "application/octet-stream", gitti: { o in Task { @MainActor in ilerleme(o * 0.92) } }).0)
@@ -224,28 +231,40 @@ struct MacBaglantisi: Sendable {
             } catch let e where e is URLError || e is GeciciHata { if n == 3 { throw e }; try await Task.sleep(nanoseconds: 3_000_000_000) }
         }
         await ilerleme(0.96)
+        if let kod = u.kod {
+            let (ozet, boy) = try await Task.detached { () throws -> (String, Int) in let v = try Data(contentsOf: u.ipa, options: .mappedIfSafe); return (SHA256.hash(data: v).map { String(format: "%02x", $0) }.joined(), v.count) }.value
+            let y = Yayin(ad: u.ad, kimlik: u.kimlik, surum: u.surum, yayin: u.yayin, not: not, kur: "", simge: u.simge.flatMap { Simge.kucuk($0) }?.base64EncodedString(), kod: kod, apk: adres!, boy: boy, ozet: ozet, imza: parmak)
+            _ = try await yaz("/contents/yayin/\(u.kimlik)/android.json", try JSONEncoder().encode(y))
+            await eskileriSil(etiket); await ilerleme(1); return y
+        }
         let p: [String: Any] = ["items": [["assets": [["kind": "software-package", "url": adres!]], "metadata": ["bundle-identifier": u.kimlik, "bundle-version": u.surum, "kind": "software", "title": u.ad]]]]
         let c = try await yaz("/contents/yayin/\(u.kimlik)/manifest.plist", try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0))
         let y = Yayin(ad: u.ad, kimlik: u.kimlik, surum: u.surum, yayin: u.yayin, not: not, kur: "https://raw.githubusercontent.com/\(h.depo)/\(c)/yayin/\(u.kimlik)/manifest.plist", simge: u.simge.flatMap { Simge.kucuk($0) }?.base64EncodedString())
         _ = try await yaz("/contents/yayin/\(u.kimlik)/bilgi.json", try JSONEncoder().encode(y))
-        // Bir önceki dosya o sırada indiren olabilir diye durur, daha eskiler silinir
-        let eski = (try? await surumBul(u.kimlik))?["assets"] as? [[String: Any]] ?? []
-        for a in eski.sorted(by: { ($0["id"] as? Int ?? 0) > ($1["id"] as? Int ?? 0) }).dropFirst(2) { if let i = a["id"] as? Int { _ = try? await istek("DELETE", "/releases/assets/\(i)") } }
+        await eskileriSil(etiket)
         await ilerleme(1)
         return y
+    }
+    /// Bir önceki dosya o sırada indiren olabilir diye durur, daha eskiler silinir
+    private func eskileriSil(_ etiket: String) async {
+        let eski = (try? await surumBul(etiket))?["assets"] as? [[String: Any]] ?? []
+        for a in eski.sorted(by: { ($0["id"] as? Int ?? 0) > ($1["id"] as? Int ?? 0) }).dropFirst(2) { if let i = a["id"] as? Int { _ = try? await istek("DELETE", "/releases/assets/\(i)") } }
+    }
+    private func yayinOku(_ kimlik: String, apk: Bool) async throws -> Yayin? {
+        do { return try JSONDecoder().decode(Yayin.self, from: try await istek("GET", "/contents/yayin/\(kimlik)/\(apk ? "android" : "bilgi").json", kabul: "application/vnd.github.raw+json").0) } catch is YokHatasi { return nil }
     }
     func yayinlar() async throws -> [Yayin] {
         let d: Data
         do { d = try await istek("GET", "/contents/yayin").0 } catch is YokHatasi { return [] }
         let l = ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "dir" ? $0["name"] as? String : nil }
         var s: [Yayin] = []
-        for k in l { if let v = try? await istek("GET", "/contents/yayin/\(k)/bilgi.json", kabul: "application/vnd.github.raw+json").0, let y = try? JSONDecoder().decode(Yayin.self, from: v) { s.append(y) } }
+        for k in l { for apk in [false, true] { if let y = try? await yayinOku(k, apk: apk) { s.append(y) } } }
         return s.sorted { $0.yayin > $1.yayin }
     }
-    func yayindanKaldir(_ kimlik: String) async throws {
-        try await sil("/contents/yayin/\(kimlik)/bilgi.json")
-        try await sil("/contents/yayin/\(kimlik)/manifest.plist")
-        if let no = try await surumBul(kimlik)?["id"] as? Int { _ = try await istek("DELETE", "/releases/\(no)") }
-        _ = try? await istek("DELETE", "/git/refs/tags/yayin-\(kimlik)")
+    func yayindanKaldir(_ y: Yayin) async throws {
+        let etiket = "\(y.android ? "apk" : "yayin")-\(y.kimlik)"
+        for d in y.android ? ["android.json"] : ["bilgi.json", "manifest.plist"] { try await sil("/contents/yayin/\(y.kimlik)/\(d)") }
+        if let no = try await surumBul(etiket)?["id"] as? Int { _ = try await istek("DELETE", "/releases/\(no)") }
+        _ = try? await istek("DELETE", "/git/refs/tags/\(etiket)")
     }
 }

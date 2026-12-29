@@ -1,1 +1,1 @@
-Büyük projeler telefondan geçmeden GitHub'dan derlenir. Zipa içinde proje oluşturup düzenleyebilir, GitHub'a yükleyebilirsin. Derleme bitince bildirim, yeni kod işareti, önceki sürümlere dönme ve Türkçe hata açıklamaları eklendi.
+Android geldi: MotoPlay gibi Android projelerini ve Capacitor, Flutter, React Native, Expo, Godot, web projelerini APK olarak da derleyebilir, paylaşabilir, yayınlayabilirsin. Yayınladığın yeni sürüm Android uygulamasının içinde "Güncelleme var" diye sorulur. Projeler artık zip olarak dışa aktarılıp sonradan geri eklenebilir.

@@ -18,7 +18,7 @@ bak("flutter-ios", {**fl, **ios}, cerceve="flutter", ad="Güzel Ad", kimlik="com
 bak("flutter-ornek", {**fl, "P/ios/Runner.xcodeproj/project.pbxproj": pbx("com.example.denemeUyg", "Runner")}, kimlik="com.mglabs.denemeuyg")
 bak("dart", {"P/pubspec.yaml": "name: a\n"}, hata="bulunamadı")
 rn = {"P/package.json": {"version": "0.0.1", "dependencies": {"react-native": "0.80.0"}}, "P/app.json": {"name": "Rn", "displayName": "Rn Uyg"}}
-bak("rn-iossuz", rn, hata="ios klasörü yok")
+bak("rn-iossuz", rn, hata="klasörü yok")
 bak("rn", {**rn, "P/ios/Rn.xcodeproj/project.pbxproj": pbx("com.benim.rn", "Rn"), "P/ios/Rn/AppDelegate.swift": ""}, cerceve="react-native", kimlik="com.benim.rn", ad="Rn Uyg", surum="3.1", hedef="Rn")
 bak("expo", {"P/package.json": {"dependencies": {"expo": "~54", "react-native": "1"}}, "P/app.json": {"expo": {"name": "Ex", "version": "1.2.0", "icon": "./assets/a.png", "ios": {"bundleIdentifier": "com.benim.ex"}}}, "P/assets/a.png": png}, cerceve="expo", kimlik="com.benim.ex", ad="Ex", surum="1.2.0", simgeDosyasi="assets/a.png")
 bak("cap", {"P/capacitor.config.ts": "const c = {\n  appId: 'com.benim.cap',\n  appName: \"Cap Uyg\" };", "P/package.json": {"version": "4.5.6"}, "P/index.html": "<title>x</title>", "P/icons/icon-512.png": png}, cerceve="capacitor", kimlik="com.benim.cap", ad="Cap Uyg", surum="4.5.6", simgeDosyasi="icons/icon-512.png")
@@ -37,6 +37,14 @@ yml = "targets:\n  K:\n    type: application\n    platform: iOS\n    sources: [.
 assert "cerceve" not in bak("yerli", {"P/project.yml": yml, "P/a.swift": "", "P/index.html": "<title>x</title>", "P/package.json": {"scripts": {"build": "x"}}}, tur="XcodeGen")
 assert "cerceve" not in bak("kabuk", {"P/ios/project.yml": yml, "P/ios/a.swift": "", "P/capacitor.config.json": {}, "P/zipa-once.sh": ""}, tur="XcodeGen", kok="P/ios")
 assert "cerceve" not in bak("yan", {"P/A.xcodeproj/project.pbxproj": pbx("a.b", "A"), "P/a.swift": "", "P/ornek/pubspec.yaml": "sdk: flutter"}, tur="Xcode")
-bak("android", {"P/app/src/main/AndroidManifest.xml": "", "P/app/src/main/assets/index.html": ""}, hata="Android")
+bak("android-eksik", {"P/app/src/main/AndroidManifest.xml": "", "P/app/src/main/assets/index.html": ""}, hata="settings.gradle")
+an = {"P/settings.gradle.kts": "", "P/build.gradle.kts": 'plugins { id("com.android.application") version "8.7" apply false }', "P/app/build.gradle.kts": 'plugins { id("com.android.application") }\nandroid { namespace = "com.a.b"\n// applicationId = "x.y"\napplicationIdSuffix = ".z"\napplicationId = "com.benim.and"\nversionName = "2.4.1" }',
+      "P/app/src/main/AndroidManifest.xml": '<manifest><application android:icon="@mipmap/ic_launcher" android:label="@string/app_name"><activity/></application></manifest>', "P/app/src/main/res/values/strings.xml": '<resources><string name="app_name">Benim Uyg</string></resources>', "P/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": png, "P/app/src/main/assets/index.html": "<title>x</title>", "P/app/src/main/cpp/a.cpp": ""}
+bak("android", {k: v for k, v in an.items() if "cpp" not in k}, tur="Android", cerceve="android", kok="P", apkKok="P", apkModul="app", ad="Benim Uyg", kimlik="com.benim.and", surum="2.4.1", hedefler=["apk"], simgeDosyasi="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", tahmin=[])
+bak("android-cpp", an, tur="Android", hedefler=["apk"])
+bak("ikisi", {**an, "P/ios/project.yml": yml, "P/ios/a.swift": ""}, tur="XcodeGen", kok="P/ios", apkKok="P", apkKimlik="com.benim.and", apkSurum="2.4.1", hedefler=["ios", "apk"])
+bak("cap-android", {"P/capacitor.config.json": {"appId": "com.benim.cap", "appName": "C"}, "P/www/index.html": "", "P/android/settings.gradle": "", "P/android/app/build.gradle": "apply plugin: 'com.android.application'\nandroid { defaultConfig { applicationId \"com.benim.capand\" } }"}, cerceve="capacitor", apkKimlik="com.benim.capand", hedefler=["ios", "apk"], apkKok=None)
+bak("rn-android", {**rn, "P/android/settings.gradle": "", "P/android/app/build.gradle": 'apply plugin: "com.android.application"\nandroid { applicationId "com.benim.rna" }'}, cerceve="react-native", hedefler=["apk"], apkKimlik="com.benim.rna")
 bak("unity", {"P/ProjectSettings/ProjectVersion.txt": ""}, hata="Unity")
+bak("yerli-hedef", {"P/project.yml": yml, "P/a.swift": ""}, hedefler=["ios"])
 print("Proje türleri tanınıyor")

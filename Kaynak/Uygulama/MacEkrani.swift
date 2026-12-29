@@ -18,7 +18,7 @@ struct MacEkrani: View {
         NavigationStack {
             Form {
                 if let h = depo.hesap {
-                    Section { LabeledContent("Depo", value: h.depo) } header: { Text("Hazır") } footer: { Text("Apple modülü kullanan projeler GitHub'daki Mac'te derlenir. Projen kilitli gider, imza telefonunda atılır.") }
+                    Section { LabeledContent("Depo", value: h.depo) } header: { Text("Hazır") } footer: { Text("Apple modülü kullanan projeler GitHub'daki Mac'te, APK'lar GitHub'daki Linux makinesinde derlenir. Projen kilitli gider, imza telefonunda atılır.") }
                     Section { Button("Bağlantıyı kaldır", role: .destructive) { depo.sil(); anahtar = MacKilidi.yeniAnahtar(); kopyalandi = false; mesaj = "" } }
                 } else {
                     Section {
@@ -40,7 +40,7 @@ struct MacEkrani: View {
                     } footer: { Text("İkisi de yalnızca bu telefonun Keychain'inde saklanır.") }
                 }
             }
-            .navigationTitle("Mac'te derleme")
+            .navigationTitle("GitHub'da derleme")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) { AltDugme(depo.hesap == nil ? "Vazgeç" : "Tamam") { kapat() } }
         }

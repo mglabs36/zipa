@@ -3,7 +3,10 @@ import SwiftUI
 /// Yayındaki bir uygulama. Aynı bilgiyi kurulum sayfası ve uygulamanın içindeki "Güncelleme var" bildirimi de okur.
 struct Yayin: Codable, Identifiable, Equatable {
     var ad: String, kimlik: String, surum: String, yayin: Int, not: String, kur: String, simge: String?
-    var id: String { kimlik }
+    /// Yalnızca Android: sürüm numarası, APK'nın adresi, boyu, özeti ve imza anahtarının parmak izi
+    var kod: Int?, apk: String?, boy: Int?, ozet: String?, imza: String?
+    var android: Bool { kod != nil }
+    var id: String { kimlik + (android ? Proje.apkEki : "") }
     var baglanti: URL { URL(string: "https://mglabs36.github.io/zipa/kur/#\(kimlik)")! }
     var tarih: Date { Date(timeIntervalSince1970: TimeInterval(yayin)) }
 }
@@ -32,13 +35,13 @@ struct YayinlaEkrani: View {
                         Label("Yayınlandı", systemImage: "checkmark.circle.fill").foregroundStyle(.green).fontWeight(.semibold)
                         ShareLink(item: y.baglanti) { Label("Bağlantıyı gönder", systemImage: "paperplane.fill") }
                         Button { UIPasteboard.general.url = y.baglanti } label: { Label("Bağlantıyı kopyala", systemImage: "doc.on.doc") }
-                    } footer: { Text("Bağlantı sonraki sürümlerde de aynı kalır. Yeni sürümün görünmesi birkaç dakika sürebilir.") }
+                    } footer: { Text("Bağlantı sonraki sürümlerde de aynı kalır. Yeni sürümün görünmesi birkaç dakika sürebilir." + (y.android ? " Bağlantıyı Android telefonda aç." : "")) }
                 } else {
-                    Section { TextField("Bu sürümde ne yeni?", text: $not, axis: .vertical).lineLimit(3...8).disabled(ilerleme != nil) } footer: { Text("Arkadaşların güncelleme bildiriminde ve kurulum sayfasında görür. Boş bırakabilirsin.") }
+                    Section { TextField("Bu sürümde ne yeni?", text: $not, axis: .vertical).lineLimit(3...8).disabled(ilerleme != nil) } footer: { Text("Güncelleme sorusunda ve kurulum sayfasında görünür. Boş bırakabilirsin.") }
                     Section {
                         if let i = ilerleme { ProgressView(value: i) { Text(i < 0.95 ? "Yükleniyor…" : "Tamamlanıyor…").font(.subheadline) } }
                         if !hata.isEmpty { Text(hata).foregroundStyle(.red) }
-                    } footer: { Text("Kodun yüklenmez. Uygulama dosyası, adı ve içindeki kayıtlı telefon UDID'leri bağlantıyı bilen herkese açık olur. Yalnızca kayıtlı telefonlar kurabilir.") }
+                    } footer: { Text(uygulama.kod != nil ? "Kodun yüklenmez. Uygulama dosyası ve adı bağlantıyı bilen herkese açık olur, Android telefonu olan herkes kurabilir." : "Kodun yüklenmez. Uygulama dosyası, adı ve içindeki kayıtlı telefon UDID'leri bağlantıyı bilen herkese açık olur. Yalnızca kayıtlı telefonlar kurabilir.") }
                 }
             }
             .navigationTitle("Yayınla")
@@ -76,14 +79,14 @@ struct YayinlarEkrani: View {
         NavigationStack {
             List {
                 if !hata.isEmpty { Text(hata).foregroundStyle(.red) }
-                if mac.hesap == nil { Text("Yayınlamak için önce Ayarlar'dan Mac'te derlemeyi ayarla. Yayınlar aynı depoda durur.").foregroundStyle(.secondary) }
+                if mac.hesap == nil { Text("Yayınlamak için önce Ayarlar'dan GitHub'da derlemeyi ayarla. Yayınlar aynı depoda durur.").foregroundStyle(.secondary) }
                 else if let liste {
-                    if liste.isEmpty { Text("Henüz yayın yok. Bir projeyi Ad Hoc ile derle, sonra Yayınla'ya bas.").foregroundStyle(.secondary) }
+                    if liste.isEmpty { Text("Henüz yayın yok. Bir projeyi derle, sonra Yayınla'ya bas.").foregroundStyle(.secondary) }
                     ForEach(liste) { y in
                         HStack(spacing: 14) {
                             UygulamaSimgesi(dosya: nil, veri: y.simge.flatMap { Data(base64Encoded: $0) })
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(y.ad)
+                                Text(y.ad + (y.android ? " (Android)" : ""))
                                 Text("Sürüm \(y.surum), \(y.tarih.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -99,10 +102,10 @@ struct YayinlarEkrani: View {
             .navigationTitle("Yayınlar")
             .refreshable { await yenile() }
             .task(id: mac.hesap) { await yenile() }
-            .confirmationDialog("\(kaldirilacak?.ad ?? "") yayından kalksın mı?", isPresented: Binding(get: { kaldirilacak != nil }, set: { if !$0 { kaldirilacak = nil } }), titleVisibility: .visible, presenting: kaldirilacak) { y in
+            .confirmationDialog("\(kaldirilacak?.ad ?? "")\(kaldirilacak?.android == true ? " (Android)" : "") yayından kalksın mı?", isPresented: Binding(get: { kaldirilacak != nil }, set: { if !$0 { kaldirilacak = nil } }), titleVisibility: .visible, presenting: kaldirilacak) { y in
                 Button("Yayından kaldır", role: .destructive) {
                     guard let h = mac.hesap else { return }
-                    Task { do { try await MacBaglantisi(h).yayindanKaldir(y.kimlik); liste?.removeAll { $0.id == y.id } } catch { hata = error.localizedDescription } }
+                    Task { do { try await MacBaglantisi(h).yayindanKaldir(y); liste?.removeAll { $0.id == y.id } } catch { hata = error.localizedDescription } }
                 }
             } message: { _ in Text("Bağlantı çalışmaz olur, güncelleme de gitmez. Telefonlarda kurulu olanlar durur.") }
         }

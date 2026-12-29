@@ -71,7 +71,7 @@ final class Haberci: NSObject, UIApplicationDelegate, UNUserNotificationCenterDe
         let k = "haber|\(no)"; guard acik, !UserDefaults.standard.bool(forKey: k) else { return }
         UserDefaults.standard.set(true, forKey: k)
         let c = UNMutableNotificationContent(), ad = UserDefaults.standard.string(forKey: "macad|" + proje) ?? "Uygulaman"
-        c.title = oldu ? "\(ad) derlendi" : "\(ad) derlenemedi"; c.body = oldu ? "İmzalayıp kurmak için dokun." : "Nedenini görmek için dokun."; c.sound = .default; c.userInfo = ["proje": proje]
+        c.title = oldu ? "\(ad) derlendi" : "\(ad) derlenemedi"; c.body = oldu ? proje.hasSuffix(Proje.apkEki) ? "APK'yı almak için dokun." : "İmzalayıp kurmak için dokun." : "Nedenini görmek için dokun."; c.sound = .default; c.userInfo = ["proje": proje]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "derleme.\(no)", content: c, trigger: nil))
     }
 

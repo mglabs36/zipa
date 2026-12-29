@@ -57,6 +57,16 @@ extension MacBaglantisi {
         return s
     }
 
+    /// Zipa'nın eski sürümünün indirmediği ama şimdi gereken dosyalar (Gradle gibi)
+    func eksikleriIndir(_ p: Proje) async throws {
+        guard let k = p.depo, var a = p.agac, let l = a.gerekliler() else { return }
+        for y in l where a.dosyalar[y]?.bos == true {
+            let u = p.depoKoku.appendingPathComponent(y); guard ((try? FileManager.default.attributesOfItem(atPath: u.path)[.size]) as? Int) == 0 else { continue }
+            try await dosya(k.depo, a.dosyalar[y]!.sha).write(to: u); a.dosyalar[y]!.bos = nil
+        }
+        try a.kaydet(p.klasor)
+    }
+
     /// Dal listesinde görünen gerçek sürüm
     func surum(_ depo: String, _ sha: String) async -> String? {
         guard let a = try? await agac(depo, sha), let y = a.surumDosyasi(), let d = a.dosyalar[y], d.boy < 5 << 20, let v = try? await dosya(depo, d.sha) else { return nil }

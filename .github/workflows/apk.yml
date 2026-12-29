@@ -1,0 +1,81 @@
+name: APK denemesi
+on:
+  push:
+    branches: [dene]
+    paths: ['mac/turler.sh', 'mac/topla.py', 'mac/apk.sh', 'mac/android/**', 'Kaynak/Uygulama/ApkImza.swift', 'deneme/apk-imza.swift', 'deneme/emulator.sh', 'deneme/apk-dene.sh', 'deneme/tur-hazirla.sh', 'deneme/site/**', '.github/workflows/apk.yml']
+concurrency: { group: apk, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  tur:
+    strategy: { fail-fast: false, matrix: { t: [motoplay, maas-hesapla, capacitor, web, vite, expo, react-native, godot, flutter] } }
+    name: "tur-apk-${{ matrix.t }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dene
+        run: |
+          bash deneme/apk-dene.sh ${{ matrix.t }} > d.log 2>&1 && KOD=0 || KOD=$?
+          tail -80 d.log; [ $KOD = 0 ] && T=notice || T=error
+          { [ $KOD = 0 ] || grep -nE 'error:|Error|HATA|npm ERR|went wrong|^e: ' d.log | head -25; [ $KOD = 0 ] || grep -A8 'went wrong' d.log | head -30; tail -40 d.log | cut -c1-400; } | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-15000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          exit $KOD
+      - uses: actions/upload-artifact@v4
+        with: { name: "apk-${{ matrix.t }}", path: "${{ runner.temp }}/${{ matrix.t }}.apk", retention-days: 2 }
+  # Zipa'nın gerçek imza kodu Apple'da, sonucu Google'ın aracı ve gerçek Android ile denenir
+  iki:
+    name: "tur-apk-iki"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          export ADRES="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/apk-deneme-$GITHUB_RUN_ID/android.json"
+          KOD=29000001 EK=1 bash deneme/apk-dene.sh web > d.log 2>&1 && KOD=29000002 EK=2 bash deneme/apk-dene.sh web >> d.log 2>&1 || { tail -40 d.log | sed 's/^/::error::/'; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with: { name: apk-iki, path: "${{ runner.temp }}/web*.apk", retention-days: 2 }
+  imza:
+    needs: iki
+    name: "tur-apk-imza"
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk-iki, path: gelen }
+      - run: |
+          mkdir k imzali; cp deneme/apk-imza.swift k/main.swift; { swiftc -O -swift-version 5 k/main.swift Kaynak/Uygulama/ApkImza.swift -o imza && ./imza gelen imzali; } > i.log 2>&1 || { tail -20 i.log | sed 's/^/::error::/'; exit 1; }; sed 's/^/::notice::/' i.log
+      - uses: actions/upload-artifact@v4
+        with: { name: apk-imzali, path: imzali, retention-days: 2 }
+  yayin:
+    needs: imza
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk-imzali, path: apk }
+      - run: bash deneme/apk-yayin.sh
+  temizle:
+    needs: [iki, emulator]
+    if: always() && needs.iki.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/apk-deneme-$GITHUB_RUN_ID" --silent || true
+  emulator:
+    needs: yayin
+    name: "tur-apk-emulator"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { api: [29, 35] } }
+    env: { API: "${{ matrix.api }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk-imzali, path: apk }
+      - run: |
+          sudo chmod 666 /dev/kvm; bash deneme/emulator.sh > e.log 2>&1 && KOD=0 || KOD=$?
+          [ $KOD = 0 ] && T=notice || T=error; tail -60 e.log | cut -c1-600 | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-15000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'; exit $KOD
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "ekran-${{ matrix.api }}", path: "ekran/*", retention-days: 2 }

@@ -22,7 +22,7 @@ enum Sureler {
     static func uyarilar(apple a: Bool, github g: Bool) -> [Uyari] {
         var l: [Uyari] = []
         if a, let d = apple, gun(d) <= 30 { l.append(Uyari(id: "apple", baslik: d < Date() ? "Apple imzasının süresi doldu" : "Apple imzası \(gun(d)) gün sonra bitiyor", metin: "Kurduğun Ad Hoc uygulamalar o gün açılmaz olur. Apple üyeliğin sürüyorsa projelerini yeniden derleyip kur ya da yayınla.")) }
-        if g, let d = github, gun(d) <= 30 { l.append(Uyari(id: "github", baslik: d < Date() ? "GitHub erişim anahtarının süresi doldu" : "GitHub erişim anahtarı \(gun(d)) gün sonra bitiyor", metin: "Ayarlar'dan Mac'te derleme bağlantısını kaldırıp yeni anahtarla yeniden kur.")) }
+        if g, let d = github, gun(d) <= 30 { l.append(Uyari(id: "github", baslik: d < Date() ? "GitHub erişim anahtarının süresi doldu" : "GitHub erişim anahtarı \(gun(d)) gün sonra bitiyor", metin: "Ayarlar'dan GitHub'da derleme bağlantısını kaldırıp yeni anahtarla yeniden kur.")) }
         return l
     }
 

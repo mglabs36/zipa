@@ -21,7 +21,13 @@ struct AnaEkran: View {
         }
         .task(id: evre) { if evre == .active { await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil(); await depo.yeniKodaBak(m) } } }
         .onChange(of: evre) { e in if e == .background { Haberci.ortak?.arkaPlanda() } else if e == .active { Haberci.ortak?.onde() } }
-        .onAppear { Haberci.acilacak = { id in sekme = 0; depo.acilacak = id } }
+        .onAppear {
+            Haberci.acilacak = { no in
+                sekme = 0; let id = Proje.projeNo(no)
+                if var p = depo.projeler.first(where: { $0.id == id }), p.isNo != no { p.apk.toggle(); depo.kaydet(p) }
+                depo.acilacak = id
+            }
+        }
         // Paylaş menüsünden ya da Dosyalar'dan gönderilen zip
         .onOpenURL { u in guard u.isFileURL else { return }; sekme = 0; Task { await depo.ekleVeAc(u, sil: u.path.contains("/Inbox/")) } }
     }
@@ -81,7 +87,7 @@ struct ProjelerEkrani: View {
                 let p = k.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
                 if p.count == 3 { if p[0] == "dosyalar" { DosyalarEkrani(depo: depo, id: p[1], alt: p[2]) } else { DosyaEkrani(depo: depo, id: p[1], yol: p[2]) } }
                 else if k == DenemeEkrani.kimlik { DenemeEkrani(imza: imza) }
-                else if let p = depo.projeler.first(where: { $0.id == k }) { ProjeEkrani(proje: p, depo: depo, imza: imza) }
+                else if let p = depo.projeler.first(where: { $0.id == k }) { ProjeEkrani(proje: p, depo: depo, imza: imza).id(p.isNo) }
             }
             .fileImporter(isPresented: $seciliyor, allowedContentTypes: [.zip]) { s in
                 switch s {
@@ -92,6 +98,11 @@ struct ProjelerEkrani: View {
             .onChange(of: depo.acilacak) { a in if let a { yol = [a]; depo.acilacak = nil } }
             .sheet(isPresented: $yeni) { YeniProjeEkrani(depo: depo) }
             .sheet(isPresented: $github) { if let h = mac.hesap { GitHubEkrani(hesap: h) { k in Task { await depo.gitHubdanAl(k, h) } } } else { MacEkrani(depo: mac) } }
+            .confirmationDialog("\(depo.ustuneYazilacak?.ad ?? "Bu proje") listede var", isPresented: Binding(get: { depo.ustuneYazilacak != nil }, set: { if !$0 { depo.ustuneYazilacak = nil } }), titleVisibility: .visible, presenting: depo.ustuneYazilacak) { b in
+                Button("Yanına ayrı ekle") { Task { await depo.ustuneYaz(b, ayri: true) } }
+                Button("Zip'tekini yerine koy", role: .destructive) { Task { await depo.ustuneYaz(b, ayri: false) } }
+                Button("Vazgeç", role: .cancel) { Task { await depo.ustuneYaz(b, ayri: nil) } }
+            } message: { _ in Text("Listedeki projede GitHub'a yüklemediğin değişiklikler var. Yerine koyarsan onlar silinir.") }
             .confirmationDialog("\(silinecek?.ad ?? "Proje") silinsin mi?", isPresented: Binding(get: { silinecek != nil }, set: { if !$0 { silinecek = nil } }), titleVisibility: .visible) {
                 Button("Projeyi sil", role: .destructive) { if let p = silinecek { depo.sil(p) }; silinecek = nil }
             } message: { Text(silinecek.map(ProjeEkrani.silmeNotu) ?? "") }
@@ -133,6 +144,8 @@ struct AyarlarEkrani: View {
     @ObservedObject var guncelleme: Guncelleme
     @State private var imzaAcik = false
     @State private var macAcik = false
+    @State private var apkAcik = false
+    @ObservedObject private var apk = ApkAnahtarDeposu.ortak
     @AppStorage("sureBildirimi") private var bildir = false
     @AppStorage("derlemeBildirimi") private var derlemeBildir = true
 
@@ -142,11 +155,12 @@ struct AyarlarEkrani: View {
                 if guncelleme.yeni != nil { GuncellemeKarti(g: guncelleme).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
                 Section {
                     satir("Ad Hoc imza", "key.fill", imza.hesap != nil, Sureler.apple) { imzaAcik = true }
-                    satir("Mac'te derleme", "desktopcomputer", mac.hesap != nil, Sureler.github) { macAcik = true }
+                    satir("GitHub'da derleme", "desktopcomputer", mac.hesap != nil, Sureler.github) { macAcik = true }
+                    Button { apkAcik = true } label: { LabeledContent { Text(apk.anahtar == nil ? "İlk APK'da üretilir" : apk.yedekVar ? "Yedekli" : "Yedeğini al").foregroundStyle(apk.anahtar != nil && !apk.yedekVar ? Color.zipaTuruncu : .secondary) } label: { Label { Text("APK imzası").foregroundStyle(Color.primary) } icon: { Image(systemName: "signature") } } }
                 } footer: { Text("Anahtarların yalnızca bu telefonun Keychain'inde durur.") }
                 Section {
                     Toggle("Derleme bitince haber ver", isOn: $derlemeBildir)
-                } footer: { Text("Zipa kapalıyken GitHub'daki Mac işi bitirirse bildirim gelir. iOS yüzünden birkaç dakika gecikebilir. Zipa'yı uygulama değiştiriciden yukarı atarsan gelmez.") }
+                } footer: { Text("Zipa kapalıyken GitHub'daki iş biterse bildirim gelir. iOS yüzünden birkaç dakika gecikebilir. Zipa'yı uygulama değiştiriciden yukarı atarsan gelmez.") }
                 Section {
                     Toggle("Süre bitmeden haber ver", isOn: $bildir)
                 } footer: { Text("Apple imzan ya da GitHub anahtarın bitmeden 30 gün önce bildirim gelir.") }
@@ -163,6 +177,7 @@ struct AyarlarEkrani: View {
                     await Sureler.bildirimleriKur()
                 }
             }
+            .sheet(isPresented: $apkAcik) { ApkAnahtarEkrani() }
             .sheet(isPresented: $imzaAcik) { ImzaEkrani(depo: imza) }
             .sheet(isPresented: $macAcik) { MacEkrani(depo: mac) }
         }

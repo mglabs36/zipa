@@ -1,0 +1,14 @@
+# turler-dene.sh ve apk-dene.sh içinden okunur: denenecek projeyi $K klasörüne koyar
+case "$T" in
+  motoplay | maas-hesapla) git clone -q --depth 1 "https://github.com/mglabs36/$T" "$K/$T" ;;
+  capacitor) git clone -q --depth 1 https://github.com/mglabs36/3310-yilan-oyunu "$K/yilan" ;;
+  web | kabuk) cp -R deneme/site "$K/site" ;;
+  vite) (cd "$K" && npm create -y vite@latest vit -- --template react-ts --no-interactive </dev/null) ;;
+  expo) (cd "$K" && npx --yes create-expo-app@latest exp --no-install </dev/null) ;;
+  react-native) (cd "$K" && npx --yes @react-native-community/cli@latest init RnUyg --skip-install --skip-git-init </dev/null) ;;
+  godot) mkdir -p "$K/g"; cp deneme/site/icon-512.png "$K/g/simge.png"
+    printf 'config_version=5\n\n[application]\n\nconfig/name="Godot Dene"\nconfig/version="1.3"\nrun/main_scene="res://ana.tscn"\nconfig/features=PackedStringArray("4.8", "Mobile")\nconfig/icon="res://simge.png"\n\n[rendering]\n\nrenderer/rendering_method="mobile"\ntextures/vram_compression/import_etc2_astc=true\n' > "$K/g/project.godot"
+    printf '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://ana.gd" id="1"]\n\n[node name="Ana" type="Node3D"]\nscript = ExtResource("1")\n' > "$K/g/ana.tscn"; printf 'extends Node3D\nfunc _ready() -> void: print("merhaba")\n' > "$K/g/ana.gd" ;;
+  flutter) mkdir -p "$K/fl/lib"; printf 'name: fl_uyg\nversion: 1.4.0+3\nenvironment:\n  sdk: ">=3.0.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\n  shared_preferences: any\nflutter:\n  uses-material-design: true\n' > "$K/fl/pubspec.yaml"
+    printf 'import "package:flutter/material.dart";\nimport "package:shared_preferences/shared_preferences.dart";\nvoid main() async { WidgetsFlutterBinding.ensureInitialized(); await SharedPreferences.getInstance(); runApp(const MaterialApp(home: Text("Merhaba"))); }\n' > "$K/fl/lib/main.dart" ;;
+esac
