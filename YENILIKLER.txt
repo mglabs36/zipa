@@ -1,1 +1,1 @@
-Telefona kurulum sırasında uygulama indirilirken bağlantının arada bir kopması düzeltildi.
+Aynı anda süren derlemeler artık karışmıyor. Bozuk proje dosyaları Zipa'yı çökertmiyor. Mac'te iptal olan ya da hata veren derlemenin GitHub'daki kopyası siliniyor. İmzanı ya da GitHub anahtarını yenileyince süre uyarısı kalkıyor.

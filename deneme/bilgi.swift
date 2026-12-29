@@ -27,5 +27,11 @@ for k in [baska, ekiBaska, gecici] { dogru(ProjeBilgi.kimlikSorunu(k, beklenen: 
 let kd = KodDosyasi(klasor: gecici.appendingPathComponent("kod"), uzanti: "swift", ornek: "örnek")
 dogru(kd.oku() == "örnek", "ilk kod"); try kd.yaz("let ş = \"1\"\n"); dogru(kd.oku() == "let ş = \"1\"\n", "kod saklanmadı")
 try kd.yaz(""); dogru(kd.oku() == "", "boş kod"); try kd.yaz("örnek"); dogru(KodDosyasi(klasor: kd.klasor, uzanti: "swift", ornek: "yeni").oku() == "yeni", "örneğe dönüş")
+let gun = { (n: Double) in Date(timeIntervalSince1970: 1_800_000_000 + n * 86400) }
+dogru(Bitis.secilen([gun(-5), gun(300), gun(12)], simdi: gun(0)) == gun(12) && Bitis.secilen([gun(-5), gun(300)], simdi: gun(0)) == gun(300), "yenilenen imzada eski tarih kaldı")
+dogru(Bitis.secilen([gun(-5), gun(-2)], simdi: gun(0)) == gun(-2) && Bitis.secilen([]) == nil, "biten imza")
+dogru(Bitis.github(baslik: nil, kod: 200, sunucu: "api.github.com") == .sil, "süresiz anahtarda eski tarih kaldı")
+dogru(Bitis.github(baslik: nil, kod: 401, sunucu: "api.github.com") == .ayni && Bitis.github(baslik: nil, kod: 200, sunucu: "uploads.github.com") == .ayni && Bitis.github(baslik: nil, kod: 200, sunucu: nil) == .ayni, "tarih yanlış yerde silindi")
+for s in ["2027-01-15 08:00:00 UTC", "2027-01-15 11:00:00 +0300"] { dogru(Bitis.github(baslik: s, kod: 200, sunucu: "api.github.com") == .yeni(gun(0)), "tarih okunamadı: \(s)") }
 _ = try PropertyListSerialization.data(fromPropertyList: p, format: .xml, options: 0)
 print("Info.plist birleştirme tamam: \(p.count) anahtar")

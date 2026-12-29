@@ -53,7 +53,7 @@ struct MacBaglantisi: Sendable {
         if let govde { r.httpBody = govde; r.setValue(tur, forHTTPHeaderField: "Content-Type") }
         let (d, y) = try await URLSession.shared.data(for: r, delegate: Yonlendirme(gitti))
         let kod = (y as? HTTPURLResponse)?.statusCode ?? 0
-        Sureler.githubBitis((y as? HTTPURLResponse)?.value(forHTTPHeaderField: "github-authentication-token-expiration"))
+        Sureler.githubBitis(y as? HTTPURLResponse)
         switch kod {
         case 200..<300: return (d, kod)
         case 401: throw Sorun("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
@@ -75,8 +75,20 @@ struct MacBaglantisi: Sendable {
         return Is(no: no, durum: j["body"] as? String ?? "", dosyalar: (j["assets"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "uploaded" }.compactMap { a in (a["name"] as? String).flatMap { n in (a["url"] as? String).map { Dosya(ad: n, adres: $0) } } })
     }
     private func isAc(_ ad: String) async throws -> Int { try isOku(await istek("POST", "/releases", govde: veri(["tag_name": ad, "name": "Derleme", "draft": true, "body": "bekliyor"])).0).no }
-    /// İptal edilmiş bir işin içinden çağrılsa da tamamlanır
-    func isiSil(_ no: Int) async { await Task.detached { _ = try? await istek("DELETE", "/releases/\(no)") }.value }
+    private var artikOnEki: String { "macartik|\(h.depo)|" }
+    /// İptal edilmiş bir işin içinden çağrılsa da tamamlanır. İnternet yoksa ya da GitHub reddederse iş not edilir, artiklariSil yeniden dener.
+    func isiSil(_ no: Int) async {
+        let not = artikOnEki + String(no); UserDefaults.standard.set(true, forKey: not)
+        await Task.detached {
+            do { _ = try await istek("DELETE", "/releases/\(no)") } catch is YokHatasi {} catch { return }
+            UserDefaults.standard.removeObject(forKey: not)
+        }.value
+    }
+    /// Daha önce silinemeyen işleri siler
+    func artiklariSil() async {
+        let on = artikOnEki
+        for a in UserDefaults.standard.dictionaryRepresentation().keys where a.hasPrefix(on) { if let no = Int(a.dropFirst(on.count)) { await isiSil(no) } }
+    }
 
     /// Ayarları kaydetmeden önce depoya gerçekten yazılabildiğini ve iş dosyasının orada olduğunu gösterir.
     func denetle() async throws {
@@ -85,15 +97,17 @@ struct MacBaglantisi: Sendable {
     }
 
     func gonder(_ zip: Data) async throws -> Int {
-        let no = try await isAc("is-" + UUID().uuidString)
+        // Tam bu sırada iptal edilirse numarası bilinmeyen bir iş kalmasın diye açma isteği yarıda kesilmez
+        let no = try await Task.detached { try await isAc("is-" + UUID().uuidString) }.value
         do {
+            try Task.checkCancellation()
             _ = try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=proje", govde: try MacKilidi.kilitle(zip, h.anahtar), tur: "application/octet-stream")
             _ = try await istek("POST", "/dispatches", govde: try veri(["event_type": "derle", "client_payload": ["id": String(no)]]))
             return no
         } catch { await isiSil(no); throw error }
     }
 
-    /// Sonucu bekler. Uygulama arka plana geçince bekleme durur, dönünce kaldığı yerden sürer.
+    /// Sonucu bekler. Hata verirse işi çağıran siler. Uygulama arka plana geçince bekleme durur, dönünce kaldığı yerden sürer.
     func bekle(_ no: Int, durum: @MainActor (String) -> Void) async throws -> Data {
         var hatalar = 0
         while true {
@@ -101,11 +115,10 @@ struct MacBaglantisi: Sendable {
                 let i = try isOku(await istek("GET", "/releases/\(no)").0); hatalar = 0
                 if let s = i.dosyalar.first(where: { $0.ad == "sonuc" || $0.ad == "hata" }) {
                     let ham = try await istek("GET", s.adres, kabul: "application/octet-stream").0
-                    guard let v = try? MacKilidi.ac(ham, h.anahtar) else { await isiSil(no); throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. Mac ayarlarından kilit anahtarını yeniden ekle.") }
+                    guard let v = try? MacKilidi.ac(ham, h.anahtar) else { throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. Mac ayarlarından kilit anahtarını yeniden ekle.") }
                     if s.ad == "hata" {
                         var tam = ""
                         if let g = i.dosyalar.first(where: { $0.ad == "gunluk" }), let ham = try? await istek("GET", g.adres, kabul: "application/octet-stream").0, let t = try? MacKilidi.ac(ham, h.anahtar) { tam = String(decoding: t, as: UTF8.self) }
-                        await isiSil(no)
                         throw DerlemeHatasi(ozet: String(decoding: v, as: UTF8.self), gunluk: tam)
                     }
                     await isiSil(no)

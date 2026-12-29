@@ -67,10 +67,10 @@ struct AppleBaglantisi {
     private struct Kayit: Codable { var takim: String; var bitis: Date; var sertifikaNo: String }
     struct Nesne { let id: String; let ozellik: [String: Any] }
 
-    /// Telefondaki profillerin en erken biteni
+    /// Telefondaki profillerin bitişi
     static func enErkenBitis() -> Date? {
-        ((try? FileManager.default.contentsOfDirectory(at: klasor, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
-            .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONDecoder().decode(Kayit.self, from: $0) }?.bitis }.min()
+        Bitis.secilen(((try? FileManager.default.contentsOfDirectory(at: klasor, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
+            .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONDecoder().decode(Kayit.self, from: $0) }?.bitis })
     }
 
     // MARK: istekler
@@ -112,12 +112,17 @@ struct AppleBaglantisi {
 
     // MARK: sertifika ve telefonlar
     private func sertifika() async throws -> (no: String, der: Data, bitis: Date) {
-        let n = h.imza.prefix(256)
+        let n = h.imza.prefix(256); var eski: (no: String, der: Data, bitis: Date)?
         for c in try await istek("GET", "certificates", sorgu: ["limit": "200"]) {
             guard let tur = c.ozellik["certificateType"] as? String, tur.hasSuffix("DISTRIBUTION"), let s = c.ozellik["certificateContent"] as? String, let der = Data(base64Encoded: s),
                   let bitis = tarih(c.ozellik["expirationDate"]), bitis > Date().addingTimeInterval(7 * 86400), der.range(of: n) != nil else { continue }
-            return (c.id, der, bitis)
+            if bitis > eski?.bitis ?? .distantPast { eski = (c.id, der, bitis) }
         }
+        if let eski, eski.bitis > Date().addingTimeInterval(Bitis.yenileme) { return eski }
+        // Bitişine az kaldıysa yenisi istenir; Apple vermezse eldeki kullanılır
+        do { return try await yeniSertifika() } catch { if let eski, !Task.isCancelled { return eski }; throw error }
+    }
+    private func yeniSertifika() async throws -> (no: String, der: Data, bitis: Date) {
         var csr = [UInt8](repeating: 0, count: 2048)
         let u = h.imza.withUnsafeBytes { zipa_sertifika_istegi($0.bindMemory(to: UInt8.self).baseAddress, &csr) }
         let pem = "-----BEGIN CERTIFICATE REQUEST-----\n" + Data(csr.prefix(u)).base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed]) + "\n-----END CERTIFICATE REQUEST-----\n"
@@ -174,14 +179,24 @@ struct AppleBaglantisi {
     private func imzaHazirlaBirKez(kimlik: String, ad: String, gruplar: [String]) async throws -> ImzaPaketi {
         let fm = FileManager.default, k = Self.klasor
         try fm.createDirectory(at: k, withIntermediateDirectories: true)
+        var eldeki: ImzaPaketi?
         let profil = k.appendingPathComponent(kimlik + ".mobileprovision"), kayitYolu = k.appendingPathComponent(kimlik + ".json")
         if let d = try? Data(contentsOf: kayitYolu), let r = try? JSONDecoder().decode(Kayit.self, from: d), r.bitis > Date().addingTimeInterval(86400) {
             let c = k.appendingPathComponent(r.sertifikaNo + ".cer")
             let eski = (try? Data(contentsOf: profil)) ?? Data()
             // Grup Apple sitesinde sonradan bağlanmış olabilir; profilde yoksa yenisi istenir
-            if fm.fileExists(atPath: c.path), !eski.isEmpty, gruplar.allSatisfy({ eski.range(of: Data("<string>\($0)</string>".utf8)) != nil }) { return ImzaPaketi(takim: r.takim, profil: profil, sertifika: c, anahtar: h.imza) }
+            if fm.fileExists(atPath: c.path), !eski.isEmpty, gruplar.allSatisfy({ eski.range(of: Data("<string>\($0)</string>".utf8)) != nil }) {
+                let i = ImzaPaketi(takim: r.takim, profil: profil, sertifika: c, anahtar: h.imza)
+                if r.bitis > Date().addingTimeInterval(Bitis.yenileme) { return i }
+                eldeki = i
+            }
         }
-        let s = try await sertifika(), t = try await telefonlar()
+        // Bitişine az kalan imza yenilenir; internet yoksa ya da Apple yanıt vermezse eldekiyle devam edilir
+        do { return try await profilAl(kimlik: kimlik, ad: ad, gruplar: gruplar, profil: profil, kayitYolu: kayitYolu) } catch { if let eldeki, !Task.isCancelled { return eldeki }; throw error }
+    }
+    private func profilAl(kimlik: String, ad: String, gruplar: [String], profil: URL, kayitYolu: URL) async throws -> ImzaPaketi {
+        let k = Self.klasor, s = try await sertifika(), t = try await telefonlar()
+        Sureler.appleBitis(s.bitis)
         var b = try await istek("GET", "bundleIds", sorgu: ["limit": "200", "filter[identifier]": kimlik]).first { $0.ozellik["identifier"] as? String == kimlik }
         if b == nil {
             // Apple bu alanda yalnızca harf, rakam ve boşluk kabul eder

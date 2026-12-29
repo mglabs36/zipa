@@ -26,7 +26,9 @@ class ProjeCevirici {
 
     /// * ve ** içeren XcodeGen desenleri
     static bool uyar(const std::string &d, const std::string &y) {
+        if (d.size() > 1000) return false; int adim = 0; // bozuk desen sonsuza dek denenmesin
         std::function<bool(size_t, size_t)> f = [&](size_t a, size_t b) -> bool {
+            if (++adim > 100000) return false;
             if (a == d.size()) return b == y.size() || y[b] == '/';
             if (d.compare(a, 3, "**/") == 0) { if (f(a + 3, b)) return true; for (size_t k = b; k < y.size(); k++) if (y[k] == '/' && f(a + 3, k + 1)) return true; return false; }
             if (d.compare(a, 2, "**") == 0) return true;
@@ -36,9 +38,10 @@ class ProjeCevirici {
     }
 
     /// Değişkenleri yerine koyar: $(AD), ${AD}, $(AD:rfc1034identifier)
+    mutable int acilan = 0; // birbirini çoğaltan değişkenler belleği doldurmasın
     std::string ac(const std::string &s, int derin = 0) const {
-        if (derin > 12) return s; std::string o;
-        for (size_t i = 0; i < s.size(); i++) {
+        if (derin == 0) acilan = 0; if (derin > 12) return s; std::string o; if (++acilan > 10000) return o;
+        for (size_t i = 0; i < s.size() && (derin == 0 || o.size() < 65536); i++) {
             if (s[i] != '$' || i + 1 >= s.size() || (s[i + 1] != '(' && s[i + 1] != '{')) { o += s[i]; continue; }
             size_t b = s.find(s[i + 1] == '(' ? ')' : '}', i); if (b == std::string::npos) { o += s.substr(i); break; }
             std::string a = s.substr(i + 2, b - i - 2), ek; size_t k = a.find(':'); if (k != std::string::npos) { ek = a.substr(k + 1); a = a.substr(0, k); }
@@ -80,7 +83,7 @@ class ProjeCevirici {
             if (u == ".colorset") { not_("uyari", "Assets içindeki renkler henüz kullanılmıyor: " + ad); continue; }
             if (u == ".dataset" || u == ".symbolset") { not_("uyari", "Assets içindeki bu öğe henüz kullanılmıyor: " + ad); continue; }
             if (!sim && !res) continue;
-            const Deger j = Yaml::jsonOku(metin(x.path() / "Contents.json"));
+            const std::string cj = metin(x.path() / "Contents.json"); if (cj.size() > 1 << 20) continue; const Deger j = Yaml::jsonOku(cj);
             for (auto &r : j["images"].l) { const std::string f = r["filename"].s; if (f.empty() || r["appearances"].var()) continue; const fs::path y = x.path() / f; const std::string e = uzanti(y); if (!icinde(y) || !fs::exists(y, h)) continue;
                 if (sim) { const long b = long(fs::file_size(y, h)); if (ad == a("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon") && e == ".png" && b > simgeBoy) { simge = goreli(y); simgeBoy = b; } continue; }
                 if (e != ".png" && e != ".jpg" && e != ".jpeg") { not_("uyari", "Yalnızca PNG ve JPG resimler kullanılabiliyor: " + ad); continue; }
@@ -187,4 +190,12 @@ public:
         return s;
     }
 };
+
+/// Zip'i açıp projeyi çevirir. Beklenmeyen bir dosya Zipa'yı kapatmaz, "hata" olarak döner.
+inline std::string zipProje(const std::string &zip, const std::string &klasor) {
+    Deger d;
+    try { const std::string h = zipAc(zip, klasor); if (h.empty()) return json(ProjeCevirici::cevir(klasor)); d.koy("hata", h); }
+    catch (...) { d = Deger(); d.koy("hata", "Proje okunurken beklenmeyen bir sorun çıktı. Zip bozuk olabilir."); }
+    return json(d);
+}
 }

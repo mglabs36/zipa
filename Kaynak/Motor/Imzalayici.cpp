@@ -57,10 +57,10 @@ extern "C" char *zipa_hazir_paketle(const char *uygulama, const char *tarif, con
     return zipYaz(ipa, g) ? nullptr : hata("IPA dosyası yazılamadı.");
 }
 /// Zip'i klasöre açar. Sorun yoksa NULL döner.
-extern "C" char *zipa_ac(const char *zip, const char *klasor) { const std::string h = zipAc(zip, klasor); return h.empty() ? nullptr : strdup(h.c_str()); }
-extern "C" char *zipa_proje_ac(const char *zip, const char *klasor) {
-    std::string h = zipAc(zip, klasor); Deger d; if (h.empty()) d = ProjeCevirici::cevir(klasor); else d.koy("hata", h); return strdup(json(d).c_str());
+extern "C" char *zipa_ac(const char *zip, const char *klasor) {
+    try { const std::string h = zipAc(zip, klasor); return h.empty() ? nullptr : strdup(h.c_str()); } catch (...) { return strdup("Zip açılırken beklenmeyen bir sorun çıktı."); }
 }
+extern "C" char *zipa_proje_ac(const char *zip, const char *klasor) { return strdup(zipProje(zip, klasor).c_str()); }
 extern "C" void zipa_anahtar_turet(const uint8_t *ozel, const uint8_t *acik, uint8_t *sonuc) { Rsa r = rsaTuret(ozel, acik); memcpy(sonuc, r.n.data(), 256); memcpy(sonuc + 256, r.d.data(), 256); }
 extern "C" size_t zipa_sertifika_istegi(const uint8_t *anahtar, uint8_t *sonuc) { Veri v = sertifikaIstegi(anahtarOku(anahtar), "MGLabs"); if (v.size() > 2048) return 0; memcpy(sonuc, v.data(), v.size()); return v.size(); }
 extern "C" size_t zipa_sunucu_sertifikasi(const uint8_t *kok, const uint8_t *acik, size_t boy, const uint8_t *ipler, size_t n, const uint8_t *seri, int64_t bas, int64_t bit, uint8_t *sonuc) {

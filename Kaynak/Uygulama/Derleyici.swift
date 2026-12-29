@@ -53,8 +53,7 @@ final class Derleyici: ObservableObject {
     /// Derlemeyi bırakır. Mac'teki iş geri alınır, önceki hazır derleme varsa o görünür.
     func iptal() {
         guard durum == .calisiyor else { return }
-        sira += 1; gorev?.cancel(); gorev = nil; yenidenImza = false
-        ilerleme = 0; gunluk = ""; durum = .bekliyor
+        birak()
         switch suren {
         case .mac(let p, let m)?:
             if let no = Self.bekleyen(p) { UserDefaults.standard.removeObject(forKey: Self.isAnahtari(p.id)); Task { await MacBaglantisi(m).isiSil(no) } }
@@ -63,6 +62,22 @@ final class Derleyici: ObservableObject {
         default: break
         }
     }
+    private func birak() { sira += 1; gorev?.cancel(); gorev = nil; yenidenImza = false; ilerleme = 0; gunluk = ""; durum = .bekliyor }
+
+    // MARK: derleme klasörleri
+    /// Her derleme kendi klasöründe çalışır; aynı anda süren ya da iptal edilip henüz durmamış başka bir derlemeyle karışmaz.
+    /// Zipa'nın önceki açılışından kalanlar ilk kullanımda silinir.
+    nonisolated private static let yapiKoku: URL = {
+        let k = FileManager.default.temporaryDirectory.appendingPathComponent("derleme", isDirectory: true)
+        try? FileManager.default.removeItem(at: k); return k
+    }()
+    nonisolated private static func yeniYapi() throws -> URL {
+        let k = yapiKoku.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: k, withIntermediateDirectories: true); return k
+    }
+    nonisolated private static func yapiSil(_ k: URL?) { if let k { try? FileManager.default.removeItem(at: k) } }
+    /// Sonucu hâlâ kullanılan klasör; sıradaki derlemede silinir
+    private var sonYapi: URL?
     private var son: (is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi)?
 
     private func gunlukYaz() -> URL? {
@@ -98,6 +113,7 @@ final class Derleyici: ObservableObject {
         isBilgisi += "\nİmza: \(sor ? "henüz seçilmedi" : hesap == nil ? "imzasız" : "Ad Hoc")"
         ilerleme = 0.06; kurulacak = nil; son = hesap.map { (is_, ad, kimlik, $0) }
         if Yetkiler.zipaninKimligi(kimlik) { gunluk = "\(kimlik) Zipa'nın kendi Bundle ID'si. Projeye başka bir Bundle ID ver."; yenidenImza = false; durum = .hata; return }
+        Self.yapiSil(sonYapi); sonYapi = nil
         gunluk = "Derleniyor…"
         if case .mac(let p, let m) = is_ { macte(p, m, ad: ad, kimlik: kimlik, hesap: hesap, sor: sor); return }
         gorev = Task {
@@ -114,6 +130,7 @@ final class Derleyici: ObservableObject {
             }
             ilerleme = 0.6
             let s = await Task.detached(priority: .userInitiated) { [imza] in Self.yap(is_, ad: ad, kimlik: kimlik, imza: imza) }.value
+            var kalsin = false; defer { if !kalsin { Self.yapiSil(s.klasor) } }
             guard benim == sira else { return }
             let sure = Date().timeIntervalSince(t0).formatted(.number.precision(.fractionLength(1)))
             if sor, s.ipa != nil {
@@ -127,6 +144,7 @@ final class Derleyici: ObservableObject {
                     surum = p.surum; simge = p.simge
                     kalici = (try? sakla(ipa, p, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, imzali: imza != nil, yazi: gunluk)) ?? ipa
                 }
+                if kalici == ipa { kalsin = true; sonYapi = s.klasor }
                 if imza != nil { kurulacak = KurulacakUygulama(ipa: kalici, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, simge: simge) }
                 ilerleme = 1
                 durum = .bitti(kalici)
@@ -167,7 +185,9 @@ final class Derleyici: ObservableObject {
         gunluk = r.yazi; ilerleme = 1; durum = .bitti(u)
     }
     static func unut(_ id: String) {
+        if let d = acik[id], d.durum == .calisiyor { d.birak() }
         acik[id] = nil
+        if let no = UserDefaults.standard.object(forKey: isAnahtari(id)) as? Int, let m = MacDeposu.ortak.hesap { Task { await MacBaglantisi(m).isiSil(no) } }
         for u in [yer(id), macKlasoru.appendingPathComponent(id)] { try? FileManager.default.removeItem(at: u) }
         for a in ["macimza|", "machazir|", "macisi|"] { UserDefaults.standard.removeObject(forKey: a + id) }
     }
@@ -207,15 +227,22 @@ final class Derleyici: ObservableObject {
                             // Xcode ne kadar kaldığını söylemez; fermuar giderek yavaşlayarak ilerler
                             self.ilerleme = max(self.ilerleme, m.hasPrefix("Mac derliyor") ? 0.25 + 0.5 * (1 - exp(-sn / 180)) : 0.2)
                         }
-                    } catch { if benim == sira, !(error is URLError) { UserDefaults.standard.removeObject(forKey: anahtar) }; throw error }
+                    } catch { if benim == sira, !(error is URLError) { UserDefaults.standard.removeObject(forKey: anahtar); let n = no!; Task { await b.isiSil(n) } }; throw error }
                     try Task.checkCancellation()
                     UserDefaults.standard.removeObject(forKey: anahtar)
                     gunluk = "Paket açılıyor…"; ilerleme = 0.8
-                    try await Task.detached {
-                        try? FileManager.default.removeItem(at: hazir); try FileManager.default.createDirectory(at: hazir, withIntermediateDirectories: true)
-                        let z = hazir.appendingPathComponent("sonuc.zip"); try sonuc.write(to: z); defer { try? FileManager.default.removeItem(at: z) }
-                        if let h = zipa_ac(z.path, hazir.path) { defer { zipa_birak(h) }; throw Sorun(String(cString: h)) }
+                    let acilan = try await Task.detached { () throws -> URL in
+                        let k = try Self.yeniYapi(), z = k.appendingPathComponent("sonuc.zip")
+                        do {
+                            try sonuc.write(to: z); defer { try? FileManager.default.removeItem(at: z) }
+                            if let h = zipa_ac(z.path, k.path) { defer { zipa_birak(h) }; throw Sorun(String(cString: h)) }
+                            return k
+                        } catch { Self.yapiSil(k); throw error }
                     }.value
+                    guard benim == sira else { Self.yapiSil(acilan); return }
+                    try? FileManager.default.removeItem(at: hazir)
+                    try FileManager.default.createDirectory(at: Self.macKlasoru, withIntermediateDirectories: true)
+                    try FileManager.default.moveItem(at: acilan, to: hazir)
                     UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari)
                 }
                 try Task.checkCancellation()
@@ -228,6 +255,7 @@ final class Derleyici: ObservableObject {
                 imzada = true
                 let yayin = Int(Date().timeIntervalSince1970)
                 let (cikan, notlar, surum, gercek) = try await imzala(hazir, ad: ad, hesap: hesap, yayin: yayin, yeniSurum: p.surum, adres: p.guncelleme ? "https://raw.githubusercontent.com/\(m.depo)/main/yayin/\(kimlik)/bilgi.json" : nil)
+                defer { Self.yapiSil(cikan.deletingLastPathComponent()) } // sakla, IPA'yı kalıcı yerine taşır
                 guard benim == sira else { return }
                 UserDefaults.standard.removeObject(forKey: yarim)
                 let boy = ((try? FileManager.default.attributesOfItem(atPath: cikan.path)[.size]) as? Int) ?? 0
@@ -296,28 +324,28 @@ final class Derleyici: ObservableObject {
                 tarif.append(t)
             }
         }
-        let temiz = ad.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(), ipa = klasor.appendingPathComponent((temiz.isEmpty ? "Uygulama" : temiz) + ".ipa")
+        let temiz = ad.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(), cikti = try Self.yeniYapi(), ipa = cikti.appendingPathComponent((temiz.isEmpty ? "Uygulama" : temiz) + ".ipa")
+        var bitti = false; defer { if !bitti { Self.yapiSil(cikti) } }
         let metin = String(decoding: try JSONSerialization.data(withJSONObject: tarif), as: UTF8.self)
         try Task.checkCancellation()
         gunluk = "Paketleniyor…"
         let hata = await Task.detached(priority: .userInitiated) { [paket] in Self.imzaIle(paket, kimlik: kimlik) { z in zipa_hazir_paketle(app.path, metin, z, ipa.path) } }.value
         if let hata { throw Sorun(hata) }
+        bitti = true
         let n = eksik.isEmpty ? "" : "\n\nApple hesabında açık olmadığı için eklenmeyen izin: " + eksik.map { $0.replacingOccurrences(of: "com.apple.security.application-groups", with: "App Groups").replacingOccurrences(of: "com.apple.developer.", with: "") }.sorted().joined(separator: ", ")
         return (ipa, n, surum, kimlik)
     }
 
-    nonisolated private static func yap(_ is_: Derlenecek, ad: String, kimlik: String, imza: ImzaPaketi?) -> (ipa: URL?, gunluk: String) {
-        let fm = FileManager.default
-        guard let sdk = Bundle.main.url(forResource: "MiniSDK", withExtension: nil) else { return (nil, "MiniSDK uygulamanın içinde bulunamadı.") }
+    nonisolated private static func yap(_ is_: Derlenecek, ad: String, kimlik: String, imza: ImzaPaketi?) -> (ipa: URL?, gunluk: String, klasor: URL?) {
+        let fm = FileManager.default; var klasor: URL?
+        guard let sdk = Bundle.main.url(forResource: "MiniSDK", withExtension: nil) else { return (nil, "MiniSDK uygulamanın içinde bulunamadı.", nil) }
         do {
-            let k = fm.temporaryDirectory.appendingPathComponent("derleme", isDirectory: true)
-            try? fm.removeItem(at: k)
-            try fm.createDirectory(at: k, withIntermediateDirectories: true)
+            let k = try yeniYapi(); klasor = k
             let program = k.appendingPathComponent("Uygulama"), plist = k.appendingPathComponent("Info.plist")
             var kaynaklar: [String], basliklar: [String] = [], modul = "Uygulama", kopru = "", enDusuk = "16.0", surum = "5", silinecek = k.path + "/"
             var bilgi: [String: Any], dosyalar: [String: String] = [:]
             switch is_ {
-            case .mac: return (nil, "")
+            case .mac: return (nil, "", k)
             case .kod(let kod, let dil):
                 let kaynak = k.appendingPathComponent("main." + dil.uzanti)
                 try kod.write(to: kaynak, atomically: true, encoding: .utf8)
@@ -340,14 +368,14 @@ final class Derleyici: ObservableObject {
             var yazi = c.map { String(cString: $0) } ?? ""
             zipa_birak(c)
             for y in [silinecek, k.path + "/"] { yazi = yazi.replacingOccurrences(of: "/private" + y, with: "").replacingOccurrences(of: y, with: "") }
-            guard tamam else { return (nil, yazi) }
+            guard tamam else { return (nil, yazi, k) }
 
             try PropertyListSerialization.data(fromPropertyList: bilgi, format: .xml, options: 0).write(to: plist)
             let temiz = ad.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
             let ipa = k.appendingPathComponent((temiz.isEmpty ? "Uygulama" : temiz) + ".ipa")
-            if let h = paketle(program: program.path, plist: plist.path, dosyalar: dosyalar, ipa: ipa.path, kimlik: kimlik, imza: imza) { return (nil, yazi + h) }
-            return (ipa, yazi)
-        } catch { return (nil, error.localizedDescription) }
+            if let h = paketle(program: program.path, plist: plist.path, dosyalar: dosyalar, ipa: ipa.path, kimlik: kimlik, imza: imza) { return (nil, yazi + h, k) }
+            return (ipa, yazi, k)
+        } catch { return (nil, error.localizedDescription, klasor) }
     }
 
     nonisolated private static func paketle(program: String, plist: String, dosyalar: [String: String], ipa: String, kimlik: String, imza: ImzaPaketi?) -> String? {
