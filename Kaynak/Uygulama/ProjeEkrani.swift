@@ -59,8 +59,8 @@ struct ProjeEkrani: View {
                     satir("Derlendiği yer", proje.macGerekli ? "GitHub'daki Mac" : "Bu telefon")
                     satir("Tür", proje.tur)
                     if let k = proje.depo { satir("GitHub", "\(k.ad), \(k.dal)") }
-                    satir("En düşük iOS", proje.enDusuk)
-                    satir("Kod dosyası", "\(proje.kaynaklar.count)")
+                    if !proje.cerceveli { satir("En düşük iOS", proje.enDusuk) }
+                    if !proje.cerceveli { satir("Kod dosyası", "\(proje.kaynaklar.count)") }
                     if !proje.eksikModuller.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Apple modülleri"); Text(proje.eksikModuller.joined(separator: ", ")).foregroundStyle(.secondary) } }
                 }
                 .font(.subheadline)
@@ -94,6 +94,7 @@ struct ProjeEkrani: View {
     private var bosMetin: String {
         if proje.engelli { return "Bu proje derlenemiyor. Aşağıdaki nota bak." }
         if proje.macGerekli && mac.hesap == nil { return "Bu proje Xcode istiyor. Bir kez Mac'te derlemeyi ayarla." }
+        if proje.cerceveli { return "Derlemeye hazır. \(proje.tur) projesi GitHub'daki Mac'te önce iOS'a hazırlanır, 5-25 dakika sürebilir." }
         return proje.macGerekli ? "Derlemeye hazır. GitHub'daki Mac'te birkaç dakika sürer." : "Derlemeye hazır. Bu telefonda birkaç saniye sürer."
     }
 

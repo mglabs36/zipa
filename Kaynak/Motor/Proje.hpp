@@ -163,20 +163,79 @@ class ProjeCevirici {
                 else if (s.rfind("@import ", 0) == 0) r.insert(ad(8)); else if (s.rfind("#import <", 0) == 0 || s.rfind("#include <", 0) == 0) { size_t j = s.find('<') + 1, y = s.find('/', j), k2 = s.find('>', j); if (y != std::string::npos && y < k2 && isupper((unsigned char)s[j])) r.insert(ad(j)); } } }
         r.erase(""); r.erase("Swift"); r.erase(a("PRODUCT_MODULE_NAME")); return r;
     }
+    // ---- Flutter, React Native, Expo, Capacitor ve düz web projeleri ----
+    static std::string arada(const std::string &m, const std::string &a, const std::string &b, size_t yer = 0) { const size_t i = m.find(a, yer); if (i == std::string::npos) return ""; const size_t k = i + a.size(), j = m.find(b, k); return j == std::string::npos || j - k > 200 ? "" : m.substr(k, j - k); }
+    static std::string kirpik(std::string s) { const size_t a = s.find_first_not_of(" \t\r\n\"'"), b = s.find_last_not_of(" \t\r\n\"',"); return a == std::string::npos ? "" : s.substr(a, b - a + 1); }
+    static Deger jsonDosya(const fs::path &p) { std::error_code h; if (!fs::is_regular_file(p, h) || fs::file_size(p, h) > 1 << 20) return {}; return Yaml::jsonOku(metin(p)); }
+    static std::string kucukMetin(const fs::path &p) { std::error_code h; if (!fs::is_regular_file(p, h) || fs::file_size(p, h) > 1 << 20) return ""; return metin(p); }
+    /// capacitor.config.ts ve benzerlerinde  ad: 'değer'
+    static std::string tsDeger(const std::string &m, const std::string &ad) { const size_t i = m.find(ad); if (i == std::string::npos) return ""; const size_t q = m.find_first_of("'\"`", m.find(':', i)); if (q == std::string::npos) return ""; const size_t s = m.find(m[q], q + 1); return s == std::string::npos || s - q > 200 ? "" : m.substr(q + 1, s - q - 1); }
+    static bool kimlikMi(const std::string &k) { if (k.empty() || k.find('.') == std::string::npos || k.front() == '.' || k.back() == '.') return false; for (char c : k) if (!isalnum((unsigned char)c) && c != '.' && c != '-') return false; return true; }
+    static bool ornekKimlik(const std::string &k) { return !kimlikMi(k) || k.rfind("com.example.", 0) == 0 || k.rfind("org.reactjs.native.example.", 0) == 0 || k.rfind("com.anonymous.", 0) == 0 || k == "io.ionic.starter"; }
+    static std::string surumMu(const std::string &s) { const std::string v = s.substr(0, s.find_first_of("+-")); int nokta = 0; if (v.empty() || !isdigit((unsigned char)v[0]) || v.back() == '.') return ""; for (char c : v) { if (c == '.') nokta++; else if (!isdigit((unsigned char)c)) return ""; } return nokta < 3 ? v : ""; }
+    /// Kare PNG'nin kenarı, değilse 0
+    static long pngBoyu(const fs::path &p) { FILE *f = fopen(p.string().c_str(), "rb"); if (!f) return 0; unsigned char b[24]; const bool t = fread(b, 1, 24, f) == 24 && memcmp(b, "\x89PNG", 4) == 0; fclose(f); if (!t) return 0; auto n = [&](int i) { return long(b[i]) << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]; }; return n(16) == n(20) ? n(16) : 0; }
+
+    struct Cerceve { std::string no, tur; fs::path kok; };
+    using Liste = std::vector<std::pair<int, fs::path>>;
+    static bool altinda(const fs::path &p, const fs::path &k) { const fs::path r = p.lexically_relative(k); return !r.empty() && *r.begin() != ".."; }
+    static Cerceve cerceveBul(const Liste &d, const fs::path &yml, const fs::path &xc, const fs::path &ilkKod, const fs::path &klasor) {
+        std::error_code h; bool hazirlik = false; int derinlik = 99; fs::path yapi, sayfa; Cerceve c; const fs::path yerli = !yml.empty() ? yml : xc;
+        for (auto &[derin, p] : d) {
+            const std::string ad = p.filename().string(); hazirlik |= ad == "zipa-once.sh"; Cerceve b;
+            if (ad == "pubspec.yaml") { const std::string m = kucukMetin(p); if (m.find("sdk: flutter") != std::string::npos) b = {"flutter", "Flutter", p.parent_path()}; }
+            else if (ad == "capacitor.config.json" || ad == "capacitor.config.ts" || ad == "capacitor.config.js") { bool ic = false; for (const auto &x : p.lexically_relative(klasor)) ic |= x == "ios" || x == "android"; if (!ic) b = {"capacitor", "Capacitor", p.parent_path()}; }
+            else if (ad == "package.json") { const Deger j = jsonDosya(p); const Deger &g = j["dependencies"]; if (g["expo"].var()) b = {"expo", "Expo (React Native)", p.parent_path()}; else if (g["react-native"].var()) b = {"react-native", "React Native", p.parent_path()};
+                if (yapi.empty() && j["scripts"]["build"].var()) { bool web = fs::exists(p.parent_path() / "index.html", h) || fs::exists(p.parent_path() / "public" / "index.html", h) || fs::exists(p.parent_path() / "src" / "index.html", h); for (const char *x : {"next", "nuxt", "astro", "@sveltejs/kit", "gatsby", "vite", "@11ty/eleventy"}) web |= g[x].var() || j["devDependencies"][x].var(); if (web) yapi = p.parent_path(); } }
+            else if (ad == "index.html" && sayfa.empty() && p.generic_string().find("/src/main/") == std::string::npos) sayfa = p.parent_path();
+            if (!b.no.empty() && derin < derinlik) { c = b; derinlik = derin; }
+        }
+        if (!c.no.empty()) { // yanındaki başka bir yerli uygulama daha üstteyse asıl proje odur
+            if (!yerli.empty() && !altinda(yerli, c.kok)) c = {}; else if (!yerli.empty() && hazirlik) c = {}; else return c; }
+        if (!yerli.empty() || !ilkKod.empty()) return {};
+        if (!yapi.empty() && (sayfa.empty() || altinda(sayfa, yapi) || std::distance(yapi.begin(), yapi.end()) <= std::distance(sayfa.begin(), sayfa.end()))) return {"web", "Web uygulaması", yapi};
+        if (!sayfa.empty()) return {"web", "Web uygulaması", sayfa}; return {};
+    }
+    /// Bu projeler telefonda derlenmez; ad, kimlik, sürüm ve simge ayar dosyalarından okunur, kalanını Mac'teki turler.sh yapar.
+    static Deger cerceveCevir(const Cerceve &c, const Liste &d, const fs::path &klasor) {
+        std::error_code h; std::string ad, kimlik, surum, hedef, simge, enDusuk; Deger notlar = Deger::liste(), tahmin = Deger::liste();
+        auto not_ = [&](const char *t, const std::string &m) { Deger n; n.koy("tur", t); n.koy("metin", m); notlar.ekle(n); }; not_("olmaz", c.tur + " projesi Mac'te derlenir.");
+        auto bos = [](std::string &x, const std::string &y) { if (x.empty()) x = kirpik(y); };
+        const Deger pj = jsonDosya(c.kok / "package.json"), aj = jsonDosya(c.kok / "app.json");
+        if (c.no != "web") for (auto &[derin, p] : d) { // hazır ios klasörü varsa asıl bilgi oradadır
+            if (uzanti(p) != ".xcodeproj" || p.filename() == "Pods.xcodeproj" || !altinda(p, c.kok / "ios") || !fs::exists(p / "project.pbxproj", h)) continue;
+            ProjeCevirici i; i.sinir = klasor.lexically_normal(); i.kok = p.parent_path(); if (!i.xcodeProje(p)) continue;
+            hedef = i.hedefAdi; const std::string k = i.a("PRODUCT_BUNDLE_IDENTIFIER"); if (kimlikMi(k)) kimlik = k; surum = surumMu(i.a("MARKETING_VERSION")); enDusuk = i.a("IPHONEOS_DEPLOYMENT_TARGET"); if (i.simge.size()) simge = (i.kok / i.simge).lexically_normal().lexically_relative(c.kok.lexically_normal()).generic_string();
+            ad = i.a("INFOPLIST_KEY_CFBundleDisplayName"); if (i.bilgiDosyasi.size() && i.icinde(i.kok / i.bilgiDosyasi)) { const std::string m = kucukMetin(i.kok / i.bilgiDosyasi); const size_t y = m.find("<key>CFBundleDisplayName</key>"); if (y != std::string::npos) bos(ad, arada(m, "<string>", "</string>", y)); } if (ad.find("$(") != std::string::npos) ad = i.ac(ad); break; }
+        if (c.no == "flutter") { const Deger y = Yaml::oku(kucukMetin(c.kok / "pubspec.yaml")); bos(ad, y["name"].s); surum = surumMu(y["version"].s); }
+        else if (c.no == "capacitor") { const Deger j = jsonDosya(c.kok / "capacitor.config.json"); std::string m = kucukMetin(c.kok / "capacitor.config.ts"); if (m.empty()) m = kucukMetin(c.kok / "capacitor.config.js"); bos(ad, j["appName"].s); bos(ad, tsDeger(m, "appName")); std::string k = j["appId"].s; if (k.empty()) k = tsDeger(m, "appId"); if (kimlik.empty() && kimlikMi(k)) kimlik = k; }
+        else if (c.no == "expo") { const Deger &e = aj["expo"]; bos(ad, e["name"].s); const std::string k = e["ios"]["bundleIdentifier"].s; if (kimlik.empty() && kimlikMi(k)) kimlik = k; if (surum.empty()) surum = surumMu(e["version"].s); const std::string s = e["icon"].s; if (simge.empty() && s.size() && altinda(c.kok / s, klasor) && pngBoyu(c.kok / s)) simge = fs::path(s).lexically_normal().generic_string(); }
+        else if (c.no == "react-native") { bos(ad, aj["displayName"].s); bos(ad, aj["name"].s); if (hedef.empty()) { Deger s = Deger::harita(); s.koy("hata", "React Native projesinde ios klasörü yok. Zip'e ios klasörünü de ekle."); return s; } }
+        else { std::string m; for (auto &[derin, p] : d) if (altinda(p, c.kok) && p.filename() == "index.html") { m = kucukMetin(p); break; } bos(ad, arada(m, "<title>", "</title>"));
+            for (auto &[derin, p] : d) if (altinda(p, c.kok) && (uzanti(p) == ".webmanifest" || p.filename() == "manifest.json")) { const Deger j = jsonDosya(p); if (j["short_name"].s.size()) ad = j["short_name"].s; break; }
+            if (kucukMetin(c.kok / "config.xml").find("cordova") != std::string::npos || kucukMetin(c.kok.parent_path() / "config.xml").find("cordova") != std::string::npos) not_("eksik", "Cordova projesi: sayfalar çalışır, Cordova eklentileri çalışmaz."); }
+        if (surum.empty()) surum = surumMu(pj["version"].s); if (surum.find_first_of("123456789") == std::string::npos) surum = "1.0"; /* şablonlar 0.0.0 yazar */
+        if (ad.size() > 60) ad.clear(); if (ad.empty()) { ad = c.kok.filename().string(); tahmin.ekle("ad"); }
+        if (ornekKimlik(kimlik)) { std::string t; for (unsigned char x : ad) if (x < 128 && isalnum(x)) t += char(tolower(x)); kimlik = "com.mglabs." + (t.empty() ? std::string("uygulama") : t); tahmin.ekle("kimlik"); }
+        if (simge.empty()) { long en = 119; for (auto &[derin, p] : d) { if (uzanti(p) != ".png" || !altinda(p, c.kok)) continue; std::string a = p.filename().string(); for (auto &x : a) x = tolower(x); if ((a.find("icon") == std::string::npos && a.rfind("logo", 0) != 0) || a.find("splash") != std::string::npos || a.find("favicon") != std::string::npos || a.find("foreground") != std::string::npos || a.find("background") != std::string::npos || a.find("monochrome") != std::string::npos) continue; const long b = pngBoyu(p); if (b > en) { en = b; simge = p.lexically_normal().lexically_relative(c.kok.lexically_normal()).generic_string(); } } }
+        std::string giris = c.no == "flutter" ? "pubspec.yaml" : fs::exists(c.kok / "package.json", h) ? "package.json" : "index.html"; Deger k = Deger::liste(); k.ekle(giris);
+        Deger s = Deger::harita(); s.koy("bicim", "1"); s.koy("tur", c.tur); s.koy("cerceve", c.no); s.koy("kok", c.kok.lexically_normal().lexically_relative(klasor.lexically_normal()).generic_string()); s.koy("hedef", hedef.empty() ? c.no : hedef); s.koy("ad", ad); s.koy("kimlik", kimlik); s.koy("tahmin", tahmin);
+        s.koy("modul", "Uygulama"); s.koy("surum", surum); s.koy("derlemeNo", "1"); s.koy("enDusuk", enDusuk.empty() || enDusuk.find('$') != std::string::npos ? "16.0" : enDusuk); s.koy("cihaz", "1"); s.koy("swift", "5.0"); s.koy("kaynaklar", k); s.koy("varliklar", Deger::liste()); s.koy("moduller", Deger::liste()); s.koy("dosyalar", Deger::harita()); s.koy("basliklar", Deger::liste()); s.koy("ekBilgi", Deger::harita()); s.koy("ayarlar", Deger::harita()); if (simge.size()) s.koy("simgeDosyasi", simge); s.koy("notlar", notlar); return s;
+    }
 public:
     /// klasor: açılmış proje. Sonuç zipa.json içeriğidir; "hata" alanı varsa proje tanınamamıştır.
     static Deger cevir(const std::string &klasor) {
         ProjeCevirici c; c.sinir = fs::path(klasor).lexically_normal(); std::error_code h; fs::path yml, xc, ilkKod; Deger s = Deger::harita();
         std::vector<std::pair<int, fs::path>> d; for (auto it = fs::recursive_directory_iterator(klasor, h); !h && it != fs::recursive_directory_iterator(); it.increment(h)) { const std::string ad = it->path().filename().string(), u = uzanti(it->path()); if (it->is_directory() && (ad[0] == '.' || ad == "Pods" || ad == "Carthage" || ad == "node_modules" || ad == "DerivedData" || it.depth() > 8)) { it.disable_recursion_pending(); continue; } d.emplace_back(it.depth(), it->path()); if (it->is_directory() && paketMi(u)) it.disable_recursion_pending(); }
-        std::sort(d.begin(), d.end()); bool flutter = false, unity = false, godot = false, web = false;
-        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; flutter |= ad == "pubspec.yaml"; godot |= ad == "project.godot"; unity |= ad == "ProjectVersion.txt"; web |= ad == "capacitor.config.json" || ad == "capacitor.config.ts"; }
+        std::sort(d.begin(), d.end()); bool unity = false, godot = false, android = false;
+        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; android |= ad == "AndroidManifest.xml"; godot |= ad == "project.godot"; unity |= ad == "ProjectVersion.txt"; }
         auto hata = [&](const std::string &m) { s.koy("hata", m); return s; };
-        if (godot) return hata("Bu bir Godot projesi. Godot oyunları kendi aracıyla dışa aktarılır, Zipa derleyemez."); if (unity) return hata("Bu bir Unity projesi. Zipa yalnızca Swift, Objective-C ve C projelerini derler."); if (flutter && xc.empty()) return hata("Bu bir Flutter projesi. Zipa yalnızca Swift, Objective-C ve C projelerini derler.");
-        if (flutter) c.not_("engel", "Flutter motoru telefonda derlenemez."); if (web) c.not_("engel", "Capacitor projesi: web kısmı için ayrı bir Swift kabuğu gerekir.");
+        if (godot) return hata("Bu bir Godot projesi. Godot oyunları kendi aracıyla dışa aktarılır, Zipa derleyemez."); if (unity) return hata("Bu bir Unity projesi. Unity'de iOS için Build yapıp çıkan Xcode klasörünü zip'le, Zipa onu derler.");
+        if (const Cerceve b = cerceveBul(d, yml, xc, ilkKod, klasor); !b.no.empty()) return cerceveCevir(b, d, klasor);
         bool oldu; std::string tur; // project.yml varsa Xcode dosyası ondan üretilmiştir
         if (!yml.empty()) { c.kok = yml.parent_path(); tur = "XcodeGen"; oldu = c.yamlProje(yml); } else if (!xc.empty()) { c.kok = xc.parent_path(); tur = "Xcode"; oldu = c.xcodeProje(xc); }
         else if (!ilkKod.empty()) { c.kok = ilkKod.parent_path(); fs::path tek = klasor; std::vector<fs::path> v; for (;;) { v.clear(); for (const auto &x : fs::directory_iterator(tek, h)) if (x.path().filename().string()[0] != '.') v.push_back(x.path()); if (v.size() == 1 && fs::is_directory(v[0], h)) tek = v[0]; else break; } c.kok = c.dizin = tek; tur = "Kaynak klasörü"; c.varsayilanlar(tek.filename().string()); c.klasorEkle(tek, {}); oldu = true; }
-        else return hata("Zip içinde derlenecek Swift, Objective-C ya da C dosyası bulunamadı.");
+        else if (android) return hata("Bu bir Android projesi. Kotlin ve Java kodu iPhone'da çalışmaz, Zipa yalnızca iOS uygulaması derler."); else return hata("Zip içinde derlenecek Swift, Objective-C ya da C dosyası bulunamadı.");
         if (oldu && c.kaynak.empty()) { c.not_("olmaz", "Derlenecek kod dosyası bulunamadı."); }
         // Eksik dosyaları projenin hazırlık adımı üretecekse uyarmaya gerek yok
         for (auto &[derin, p] : d) if (p.filename() == "zipa-once.sh") { std::vector<Deger> l; for (auto &x : c.notlar.l) if (x["tur"].s != "eksik") l.push_back(x); c.notlar.l = l; break; }

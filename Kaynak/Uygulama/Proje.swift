@@ -17,6 +17,8 @@ struct Proje: Identifiable {
     var guncelleme: Bool { get { bilgi["guncelleme"] as? String != "kapali" } set { bilgi["guncelleme"] = newValue ? "acik" : "kapali" } }
 
     var tur: String { yazi("tur") }
+    /// Flutter, React Native, Capacitor ya da web projesi: Mac'te önce iOS projesine çevrilir
+    var cerceveli: Bool { bilgi["cerceve"] != nil }
     /// Zipa'da seçilen sürüm. Her yayından sonra kendiliğinden artar.
     var surum: String { get { bilgi["secilenSurum"] as? String ?? yazi("surum") } set { bilgi["secilenSurum"] = newValue } }
     static func surumGecerli(_ s: String) -> Bool { s.range(of: #"^\d{1,6}(\.\d{1,6}){0,2}$"#, options: .regularExpression) != nil }
@@ -43,7 +45,7 @@ struct Proje: Identifiable {
     var simge: URL? { (bilgi["simgeDosyasi"] as? String).flatMap { ProjeBilgi.icinde(yazi("kok"), $0) ? $0 : nil }.map { kok.appendingPathComponent($0) } }
     var notlar: [ProjeNotu] { (bilgi["notlar"] as? [[String: String]] ?? []).map { ProjeNotu(tur: $0["tur"] ?? "", metin: $0["metin"] ?? "") } }
 
-    /// Hiçbir yolda derlenemeyecek projeler (Flutter, Capacitor)
+    /// Hiçbir yolda derlenemeyecek projeler
     var engelli: Bool { kaynaklar.isEmpty || notlar.contains { $0.tur == "engel" } }
     /// Apple modülü, widget, storyboard gibi telefondaki derleyicinin yapamadığı bir şey varsa Xcode gerekir
     var macGerekli: Bool { !eksikModuller.isEmpty || notlar.contains { $0.tur == "olmaz" || $0.metin.hasPrefix("Eklenti") } }
@@ -114,8 +116,13 @@ final class ProjeDeposu: ObservableObject {
                     b["kaynakDepo"] = ["depo": n.depo, "dal": n.dal]
                     if b["tur"] as? String == "Kaynak klasörü" { b["ad"] = n.ad } // zip'in klasör adı her seferinde değişir
                 } else if b["tur"] as? String == "Kaynak klasörü", b["kok"] as? String == "." { b["ad"] = zip.deletingPathExtension().lastPathComponent } // üst klasörü olmayan zip
+                let tahmin = b["tahmin"] as? [String] ?? []
+                if tahmin.contains("ad") { b["ad"] = nereden?.ad ?? (b["kok"] as? String == "." ? zip.deletingPathExtension().lastPathComponent : b["ad"]) }
+                if tahmin.contains("kimlik") { b["kimlik"] = ProjeBilgi.kimlikOner(b["ad"] as? String ?? "") }
                 let ayni = eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
                 if let e = ayni { for k in ["secilenAd", "secilenKimlik", "guncelleme"] { b[k] = e.bilgi[k] } }
+                // Projede Bundle ID yoksa ilk önerilen kalır; değişirse telefonda ikinci bir uygulama olurdu
+                if tahmin.contains("kimlik"), let k = ayni?.bilgi["kimlik"] as? String, !k.isEmpty { b["kimlik"] = k }
                 // Yeni kodun sürümü daha ilerideyse o kullanılır
                 if let s = ayni?.bilgi["secilenSurum"] as? String, s.compare(b["surum"] as? String ?? "0", options: .numeric) == .orderedDescending { b["secilenSurum"] = s }
                 try Self.yaz(Proje(klasor: yeni, bilgi: b))

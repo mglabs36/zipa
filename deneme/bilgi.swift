@@ -13,6 +13,7 @@ func dogru(_ d: Bool, _ ne: String) { if !d { print("HATA \(ne)"); exit(1) } }
 dogru(ProjeBilgi.disariTasan(b) == nil, "normal proje dışarı taşıyor sayıldı")
 dogru(ProjeBilgi.icinde("P", "../Ortak/a.swift") && ProjeBilgi.icinde(".", ".") && !ProjeBilgi.icinde("P", "../../x") && !ProjeBilgi.icinde(".", "a/../../x"), "yol sınırı")
 for (k, v) in [("kaynaklar", ["../../x.swift"] as Any), ("dosyalar", ["x": "../../../x"]), ("dosyalar", ["../x": "x"]), ("simgeDosyasi", "../../x.png")] { var d = b; d[k] = v; dogru(ProjeBilgi.disariTasan(d) != nil, "dışarı taşan \(k)") }
+dogru(ProjeBilgi.kimlikOner("3310 Yılan Şöleni") == "com.mglabs.3310yilansoleni" && ProjeBilgi.kimlikOner("!") == "com.mglabs.uygulama", "Bundle ID önerisi")
 dogru(ProjeBilgi.ayni(b, b) && !ProjeBilgi.ayni(["hedef": "kaynak", "kimlik": ""], ["hedef": "kaynak", "kimlik": ""]), "aynı proje")
 let gecici = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 func paket(_ ana: String, _ ek: String) throws -> URL {

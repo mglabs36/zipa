@@ -1,0 +1,32 @@
+name: Proje türleri denemesi
+on:
+  push:
+    branches: [dene]
+    paths: ['mac/turler.sh', 'mac/topla.py', 'mac/derle.sh', 'mac/kabuk/**', 'deneme/turler-dene.sh', 'deneme/site/**', '.github/workflows/turler.yml']
+  workflow_dispatch:
+concurrency: { group: turler, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  tur:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { t: capacitor, m: macos-26-intel }
+          - { t: web, m: macos-26-intel }
+          - { t: vite, m: macos-26-intel }
+          - { t: expo, m: macos-26-intel }
+          - { t: react-native, m: macos-26-intel }
+          - { t: flutter, m: macos-26-intel }
+          - { t: kabuk, m: macos-26 }
+    name: "tur-${{ matrix.t }}"
+    runs-on: "${{ matrix.m }}"
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dene
+        run: |
+          bash deneme/turler-dene.sh ${{ matrix.t }} > d.log 2>&1 && KOD=0 || KOD=$?
+          tail -80 d.log; [ $KOD = 0 ] && T=notice || T=error
+          { [ $KOD = 0 ] || grep -nE 'error:|Error|HATA|npm ERR' d.log | head -25; tail -40 d.log | cut -c1-400; } | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-15000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          exit $KOD

@@ -4,6 +4,12 @@ import Foundation
 enum ProjeBilgi {
     static func enDusuk(_ s: String) -> String { s.compare("16.0", options: .numeric) == .orderedAscending ? "16.0" : s }
 
+    /// Kendi Bundle ID'si olmayan projeye addan öneri
+    static func kimlikOner(_ ad: String) -> String {
+        let s = ad.replacingOccurrences(of: "ı", with: "i").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en")).lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return "com.mglabs." + (s.isEmpty ? "uygulama" : s)
+    }
+
     /// Tarifteki yol, zip'ten açılan klasörün içinde mi kalıyor? kok ve yol o klasöre göredir.
     static func icinde(_ kok: String, _ yol: String) -> Bool {
         var derin = 0
