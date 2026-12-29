@@ -102,8 +102,7 @@ extension MacBaglantisi {
     /// Dalın kodunu zip olarak indirir
     func zipIndir(_ k: GitHubKaynagi) async throws -> URL {
         let dal = k.dal.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? k.dal
-        let v = try await al("https://api.github.com/repos/\(k.depo)/zipball/refs/heads/\(dal)")
-        let u = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")
-        try v.write(to: u); return u
+        let g = try await dosyaAl("https://api.github.com/repos/\(k.depo)/zipball/refs/heads/\(dal)"), u = g.appendingPathExtension("zip")
+        try FileManager.default.moveItem(at: g, to: u); return u
     }
 }

@@ -176,6 +176,9 @@ class ProjeCevirici {
     /// Kare PNG'nin kenarı, değilse 0
     static long pngBoyu(const fs::path &p) { FILE *f = fopen(p.string().c_str(), "rb"); if (!f) return 0; unsigned char b[24]; const bool t = fread(b, 1, 24, f) == 24 && memcmp(b, "\x89PNG", 4) == 0; fclose(f); if (!t) return 0; auto n = [&](int i) { return long(b[i]) << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]; }; return n(16) == n(20) ? n(16) : 0; }
 
+    /// project.godot ve export_presets.cfg: bölümdeki  ad="değer"
+    static std::string cfgDeger(const std::string &m, const std::string &ad, size_t yer = 0) { const std::string a = "\n" + ad + "="; const size_t i = m.find(a, yer); if (i == std::string::npos) return ""; const size_t b = i + a.size(), s = m.find('\n', b); return kirpik(m.substr(b, s == std::string::npos ? s : s - b)); }
+
     struct Cerceve { std::string no, tur; fs::path kok; };
     using Liste = std::vector<std::pair<int, fs::path>>;
     static bool altinda(const fs::path &p, const fs::path &k) { const fs::path r = p.lexically_relative(k); return !r.empty() && *r.begin() != ".."; }
@@ -185,6 +188,7 @@ class ProjeCevirici {
             const std::string ad = p.filename().string(); hazirlik |= ad == "zipa-once.sh"; Cerceve b;
             if (ad == "pubspec.yaml") { const std::string m = kucukMetin(p); if (m.find("sdk: flutter") != std::string::npos) b = {"flutter", "Flutter", p.parent_path()}; }
             else if (ad == "capacitor.config.json" || ad == "capacitor.config.ts" || ad == "capacitor.config.js") { bool ic = false; for (const auto &x : p.lexically_relative(klasor)) ic |= x == "ios" || x == "android"; if (!ic) b = {"capacitor", "Capacitor", p.parent_path()}; }
+            else if (ad == "project.godot") b = {"godot", "Godot", p.parent_path()};
             else if (ad == "package.json") { const Deger j = jsonDosya(p); const Deger &g = j["dependencies"]; if (g["expo"].var()) b = {"expo", "Expo (React Native)", p.parent_path()}; else if (g["react-native"].var()) b = {"react-native", "React Native", p.parent_path()};
                 if (yapi.empty() && j["scripts"]["build"].var()) { bool web = fs::exists(p.parent_path() / "index.html", h) || fs::exists(p.parent_path() / "public" / "index.html", h) || fs::exists(p.parent_path() / "src" / "index.html", h); for (const char *x : {"next", "nuxt", "astro", "@sveltejs/kit", "gatsby", "vite", "@11ty/eleventy"}) web |= g[x].var() || j["devDependencies"][x].var(); if (web) yapi = p.parent_path(); } }
             else if (ad == "index.html" && sayfa.empty() && p.generic_string().find("/src/main/") == std::string::npos) sayfa = p.parent_path();
@@ -210,6 +214,13 @@ class ProjeCevirici {
         if (c.no == "flutter") { const Deger y = Yaml::oku(kucukMetin(c.kok / "pubspec.yaml")); bos(ad, y["name"].s); surum = surumMu(y["version"].s); }
         else if (c.no == "capacitor") { const Deger j = jsonDosya(c.kok / "capacitor.config.json"); std::string m = kucukMetin(c.kok / "capacitor.config.ts"); if (m.empty()) m = kucukMetin(c.kok / "capacitor.config.js"); bos(ad, j["appName"].s); bos(ad, tsDeger(m, "appName")); std::string k = j["appId"].s; if (k.empty()) k = tsDeger(m, "appId"); if (kimlik.empty() && kimlikMi(k)) kimlik = k; }
         else if (c.no == "expo") { const Deger &e = aj["expo"]; bos(ad, e["name"].s); const std::string k = e["ios"]["bundleIdentifier"].s; if (kimlik.empty() && kimlikMi(k)) kimlik = k; if (surum.empty()) surum = surumMu(e["version"].s); const std::string s = e["icon"].s; if (simge.empty() && s.size() && altinda(c.kok / s, klasor) && pngBoyu(c.kok / s)) simge = fs::path(s).lexically_normal().generic_string(); }
+        else if (c.no == "godot") {
+            const std::string m = "\n" + kucukMetin(c.kok / "project.godot"), x = "\n" + kucukMetin(c.kok / "export_presets.cfg"); auto hata = [](const char *y) { Deger s = Deger::harita(); s.koy("hata", y); return s; };
+            if (atoi(cfgDeger(m, "config_version").c_str()) < 5) return hata("Bu proje Godot 3 ile yapılmış. Godot 4'te açıp kaydet, sonra yeniden ekle.");
+            const std::string oz = cfgDeger(m, "config/features"); if (oz.find("C#") != std::string::npos) return hata("C# kullanan Godot projeleri henüz derlenemiyor. GDScript projeleri derlenir.");
+            bos(ad, cfgDeger(m, "config/name")); size_t y = x.find("\nplatform=\"iOS\""); if (y != std::string::npos) { const std::string k = cfgDeger(x, "application/bundle_identifier", y); if (kimlikMi(k)) kimlik = k; surum = surumMu(cfgDeger(x, "application/short_version", y)); }
+            if (const std::string v = surumMu(cfgDeger(m, "config/version")); surum.empty()) surum = v;
+            std::string s = cfgDeger(m, "config/icon"); if (s.rfind("res://", 0) == 0) { s = s.substr(6); if (altinda(c.kok / s, klasor) && pngBoyu(c.kok / s)) simge = fs::path(s).lexically_normal().generic_string(); } }
         else if (c.no == "react-native") { bos(ad, aj["displayName"].s); bos(ad, aj["name"].s); if (hedef.empty()) { Deger s = Deger::harita(); s.koy("hata", "React Native projesinde ios klasörü yok. Zip'e ios klasörünü de ekle."); return s; } }
         else { std::string m; for (auto &[derin, p] : d) if (altinda(p, c.kok) && p.filename() == "index.html") { m = kucukMetin(p); break; } bos(ad, arada(m, "<title>", "</title>"));
             for (auto &[derin, p] : d) if (altinda(p, c.kok) && (uzanti(p) == ".webmanifest" || p.filename() == "manifest.json")) { const Deger j = jsonDosya(p); if (j["short_name"].s.size()) ad = j["short_name"].s; break; }
@@ -218,7 +229,7 @@ class ProjeCevirici {
         if (ad.size() > 60) ad.clear(); if (ad.empty()) { ad = c.kok.filename().string(); tahmin.ekle("ad"); }
         if (ornekKimlik(kimlik)) { std::string t; for (unsigned char x : ad) if (x < 128 && isalnum(x)) t += char(tolower(x)); kimlik = "com.mglabs." + (t.empty() ? std::string("uygulama") : t); tahmin.ekle("kimlik"); }
         if (simge.empty()) { long en = 119; for (auto &[derin, p] : d) { if (uzanti(p) != ".png" || !altinda(p, c.kok)) continue; std::string a = p.filename().string(); for (auto &x : a) x = tolower(x); if ((a.find("icon") == std::string::npos && a.rfind("logo", 0) != 0) || a.find("splash") != std::string::npos || a.find("favicon") != std::string::npos || a.find("foreground") != std::string::npos || a.find("background") != std::string::npos || a.find("monochrome") != std::string::npos) continue; const long b = pngBoyu(p); if (b > en) { en = b; simge = p.lexically_normal().lexically_relative(c.kok.lexically_normal()).generic_string(); } } }
-        std::string giris = c.no == "flutter" ? "pubspec.yaml" : fs::exists(c.kok / "package.json", h) ? "package.json" : "index.html"; Deger k = Deger::liste(); k.ekle(giris);
+        std::string giris = c.no == "flutter" ? "pubspec.yaml" : c.no == "godot" ? "project.godot" : fs::exists(c.kok / "package.json", h) ? "package.json" : "index.html"; Deger k = Deger::liste(); k.ekle(giris);
         Deger s = Deger::harita(); s.koy("bicim", "1"); s.koy("tur", c.tur); s.koy("cerceve", c.no); s.koy("kok", c.kok.lexically_normal().lexically_relative(klasor.lexically_normal()).generic_string()); s.koy("hedef", hedef.empty() ? c.no : hedef); s.koy("ad", ad); s.koy("kimlik", kimlik); s.koy("tahmin", tahmin);
         s.koy("modul", "Uygulama"); s.koy("surum", surum); s.koy("derlemeNo", "1"); s.koy("enDusuk", enDusuk.empty() || enDusuk.find('$') != std::string::npos ? "16.0" : enDusuk); s.koy("cihaz", "1"); s.koy("swift", "5.0"); s.koy("kaynaklar", k); s.koy("varliklar", Deger::liste()); s.koy("moduller", Deger::liste()); s.koy("dosyalar", Deger::harita()); s.koy("basliklar", Deger::liste()); s.koy("ekBilgi", Deger::harita()); s.koy("ayarlar", Deger::harita()); if (simge.size()) s.koy("simgeDosyasi", simge); s.koy("notlar", notlar); return s;
     }
@@ -227,10 +238,10 @@ public:
     static Deger cevir(const std::string &klasor) {
         ProjeCevirici c; c.sinir = fs::path(klasor).lexically_normal(); std::error_code h; fs::path yml, xc, ilkKod; Deger s = Deger::harita();
         std::vector<std::pair<int, fs::path>> d; for (auto it = fs::recursive_directory_iterator(klasor, h); !h && it != fs::recursive_directory_iterator(); it.increment(h)) { const std::string ad = it->path().filename().string(), u = uzanti(it->path()); if (it->is_directory() && (ad[0] == '.' || ad == "Pods" || ad == "Carthage" || ad == "node_modules" || ad == "DerivedData" || it.depth() > 8)) { it.disable_recursion_pending(); continue; } d.emplace_back(it.depth(), it->path()); if (it->is_directory() && paketMi(u)) it.disable_recursion_pending(); }
-        std::sort(d.begin(), d.end()); bool unity = false, godot = false, android = false;
-        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; android |= ad == "AndroidManifest.xml"; godot |= ad == "project.godot"; unity |= ad == "ProjectVersion.txt"; }
+        std::sort(d.begin(), d.end()); bool unity = false, android = false;
+        for (auto &[derin, p] : d) { const std::string ad = p.filename().string(); if (yml.empty() && (ad == "project.yml" || ad == "project.yaml")) yml = p; if (xc.empty() && uzanti(p) == ".xcodeproj" && ad != "Pods.xcodeproj" && fs::exists(p / "project.pbxproj", h)) xc = p; if (ilkKod.empty() && kodMu(uzanti(p))) ilkKod = p; android |= ad == "AndroidManifest.xml"; unity |= ad == "ProjectVersion.txt"; }
         auto hata = [&](const std::string &m) { s.koy("hata", m); return s; };
-        if (godot) return hata("Bu bir Godot projesi. Godot oyunları kendi aracıyla dışa aktarılır, Zipa derleyemez."); if (unity) return hata("Bu bir Unity projesi. Unity'de iOS için Build yapıp çıkan Xcode klasörünü zip'le, Zipa onu derler.");
+        if (unity) return hata("Bu bir Unity projesi. Unity'de iOS için Build yapıp çıkan Xcode klasörünü zip'le, Zipa onu derler.");
         if (const Cerceve b = cerceveBul(d, yml, xc, ilkKod, klasor); !b.no.empty()) return cerceveCevir(b, d, klasor);
         bool oldu; std::string tur; // project.yml varsa Xcode dosyası ondan üretilmiştir
         if (!yml.empty()) { c.kok = yml.parent_path(); tur = "XcodeGen"; oldu = c.yamlProje(yml); } else if (!xc.empty()) { c.kok = xc.parent_path(); tur = "Xcode"; oldu = c.xcodeProje(xc); }

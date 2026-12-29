@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bir proje türünü Mac'te baştan sona dener: turler-dene.sh <capacitor|web|vite|expo|react-native|flutter|kabuk>
+# Bir proje türünü Mac'te baştan sona dener: turler-dene.sh <capacitor|web|vite|expo|react-native|flutter|godot|kabuk>
 set -euo pipefail
 W="$RUNNER_TEMP/d"; mkdir -p "$W/p/kaynak"; K="$W/p/kaynak"; T="$1"
 case "$T" in
@@ -8,6 +8,9 @@ case "$T" in
   vite) (cd "$K" && npm create -y vite@latest vit -- --template react-ts --no-interactive </dev/null) ;;
   expo) (cd "$K" && npx --yes create-expo-app@latest exp --no-install </dev/null) ;;
   react-native) (cd "$K" && npx --yes @react-native-community/cli@latest init RnUyg --skip-install --skip-git-init </dev/null) ;;
+  godot) mkdir -p "$K/g"; cp deneme/site/icon-512.png "$K/g/simge.png"
+    printf 'config_version=5\n\n[application]\n\nconfig/name="Godot Dene"\nconfig/version="1.3"\nrun/main_scene="res://ana.tscn"\nconfig/features=PackedStringArray("4.8", "Mobile")\nconfig/icon="res://simge.png"\n\n[rendering]\n\nrenderer/rendering_method="mobile"\ntextures/vram_compression/import_etc2_astc=true\n' > "$K/g/project.godot"
+    printf '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://ana.gd" id="1"]\n\n[node name="Ana" type="Node3D"]\nscript = ExtResource("1")\n' > "$K/g/ana.tscn"; printf 'extends Node3D\nfunc _ready() -> void: print("merhaba")\n' > "$K/g/ana.gd" ;;
   flutter) mkdir -p "$K/fl/lib"; printf 'name: fl_uyg\nversion: 1.4.0+3\nenvironment:\n  sdk: ">=3.0.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\n  shared_preferences: any\nflutter:\n  uses-material-design: true\n' > "$K/fl/pubspec.yaml"
     printf 'import "package:flutter/material.dart";\nimport "package:shared_preferences/shared_preferences.dart";\nvoid main() async { WidgetsFlutterBinding.ensureInitialized(); await SharedPreferences.getInstance(); runApp(const MaterialApp(home: Text("Merhaba"))); }\n' > "$K/fl/lib/main.dart" ;;
 esac
@@ -23,6 +26,7 @@ case "$T" in
   web | kabuk) test -f "$A/web/js/ana.mjs" ;;
   vite) test -f "$A/web/index.html"; ls "$A/web/assets" | grep -q js ;;
   expo | react-native) test -s "$A/main.jsbundle" ;;
+  godot) ls "$A"/*.pck ;;
   flutter) test -d "$A/Frameworks/App.framework/flutter_assets" ;;
 esac
 [ "$T" = kabuk ] || { echo "$T tamam"; exit 0; }

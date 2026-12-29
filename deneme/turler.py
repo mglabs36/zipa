@@ -26,6 +26,12 @@ bak("web", {"P/index.html": "<title>Bizim Oyun</title>", "P/oyun.js": ""}, cerce
 bak("web-adsiz", {"index.html": "<p>"}, cerceve="web", kok=".", tahmin=["ad", "kimlik"])
 bak("vite", {"P/package.json": {"version": "0.0.0", "scripts": {"build": "vite build"}, "devDependencies": {"vite": "7"}}, "P/index.html": "<title>V</title>"}, cerceve="web", kok="P", surum="1.0")
 bak("next", {"P/package.json": {"scripts": {"build": "next build"}, "dependencies": {"next": "16"}}}, cerceve="web", kok="P")
+gd = 'config_version=5\n\n[application]\n\nconfig/name="Oyunum"\nconfig/version="2.1"\nconfig/features=PackedStringArray("4.8", "Mobile")\nconfig/icon="res://v/simge.png"\n'
+pr = '[preset.0]\n\nname="Android"\nplatform="Android"\n\n[preset.1]\n\nname="iOS"\nplatform="iOS"\n\n[preset.1.options]\n\napplication/bundle_identifier="com.benim.oyun"\napplication/short_version=""\n'
+bak("godot", {"P/project.godot": gd, "P/export_presets.cfg": pr, "P/v/simge.png": png, "P/e/e.mm": ""}, cerceve="godot", kok="P", ad="Oyunum", kimlik="com.benim.oyun", surum="2.1", simgeDosyasi="v/simge.png", tahmin=[])
+bak("godot-ayarsiz", {"P/project.godot": gd}, kimlik="com.mglabs.oyunum", tahmin=["kimlik"])
+bak("godot3", {"P/project.godot": "config_version=4\n"}, hata="Godot 3")
+bak("godot-cs", {"P/project.godot": gd.replace('"Mobile"', '"C#"')}, hata="C#")
 # yerli projeler eskisi gibi kalsın
 yml = "targets:\n  K:\n    type: application\n    platform: iOS\n    sources: [.]\n"
 assert "cerceve" not in bak("yerli", {"P/project.yml": yml, "P/a.swift": "", "P/index.html": "<title>x</title>", "P/package.json": {"scripts": {"build": "x"}}}, tur="XcodeGen")

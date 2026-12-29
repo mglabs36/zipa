@@ -2,7 +2,7 @@ name: Proje türleri denemesi
 on:
   push:
     branches: [dene]
-    paths: ['mac/turler.sh', 'mac/topla.py', 'mac/derle.sh', 'mac/kabuk/**', 'deneme/turler-dene.sh', 'deneme/site/**', '.github/workflows/turler.yml']
+    paths: ['mac/turler.sh', 'mac/topla.py', 'mac/derle.sh', 'mac/kabuk/**', 'deneme/turler-dene.sh', 'deneme/site/**', '.github/workflows/turler.yml', 'Kaynak/**']
   workflow_dispatch:
 concurrency: { group: turler, cancel-in-progress: true }
 permissions: { contents: read }
@@ -17,6 +17,7 @@ jobs:
           - { t: vite, m: macos-26-intel }
           - { t: expo, m: macos-26-intel }
           - { t: react-native, m: macos-26-intel }
+          - { t: godot, m: macos-26-intel }
           - { t: flutter, m: macos-26-intel }
           - { t: kabuk, m: macos-26 }
     name: "tur-${{ matrix.t }}"
@@ -30,3 +31,17 @@ jobs:
           tail -80 d.log; [ $KOD = 0 ] && T=notice || T=error
           { [ $KOD = 0 ] || grep -nE 'error:|Error|HATA|npm ERR' d.log | head -25; tail -40 d.log | cut -c1-400; } | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-15000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
           exit $KOD
+  uygulama:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    name: "tur-swift"
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zipa'yı derle
+        run: |
+          eval "$(sed -n 's/^  MOTOR: "\(.*\)"/MOTOR=\1/p; s/^  KAYNAK: "\(.*\)"/KAYNAK=\1/p' .github/workflows/derle.yml)"
+          gh release download "$MOTOR" -p motor.tar.gz && tar -xzf motor.tar.gz; cp motor/LLVM-LISANS.txt MiniSDK/
+          gh release download "$KAYNAK" -p swift-kaynak.tar.gz && tar -xzf swift-kaynak.tar.gz -C MiniSDK
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP" && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          xcodebuild -project Zipa.xcodeproj -scheme Zipa -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath insa CODE_SIGNING_ALLOWED=NO build > derleme.log 2>&1 || { grep -A3 'error:' derleme.log | head -40 | sed 's/^/::error::/'; exit 1; }

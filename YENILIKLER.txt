@@ -1,1 +1,1 @@
-Flutter, React Native, Expo, Capacitor ve web projeleri (index.html) artık kendiliğinden tanınıyor. Zip'i ya da GitHub deposunu ver, Derle'ye bas. GitHub'daki Mac projeyi iOS'a hazırlayıp derler.
+Godot 4 oyunları artık derleniyor. Büyük projeler daha az bellekle, yüzdesi görünerek gönderiliyor.

@@ -5,6 +5,13 @@ import Foundation
 enum MacKilidi {
     static func yeniAnahtar() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
     static func kilitle(_ v: Data, _ anahtar: Data) throws -> Data { try AES.GCM.seal(v, using: SymmetricKey(data: anahtar)).combined! }
+    /// Aynı biçimi parça parça diske yazar; büyük projede belleğe ikinci bir kopya açılmaz
+    static func kilitle(_ v: Data, _ anahtar: Data, dosya: URL) throws {
+        let k = try AES.GCM.seal(v, using: SymmetricKey(data: anahtar))
+        guard FileManager.default.createFile(atPath: dosya.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        let f = try FileHandle(forWritingTo: dosya); defer { try? f.close() }
+        try k.nonce.withUnsafeBytes { try f.write(contentsOf: Data($0)) }; try f.write(contentsOf: k.ciphertext); try f.write(contentsOf: k.tag)
+    }
     static func ac(_ v: Data, _ anahtar: Data) throws -> Data { try AES.GCM.open(AES.GCM.SealedBox(combined: v), using: SymmetricKey(data: anahtar)) }
 }
 

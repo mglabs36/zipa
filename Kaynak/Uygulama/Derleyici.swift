@@ -213,8 +213,17 @@ final class Derleyici: ObservableObject {
                         let zip = try await Task.detached { try Self.ziple(p.klasor) }.value
                         try Task.checkCancellation()
                         ilerleme = 0.12
-                        gunluk = "Kilitlenip gönderiliyor (\(zip.count / 1024) KB)…"
-                        no = try await b.gonder(zip)
+                        let boy = zip.count > 5 << 20 ? "\(zip.count >> 20) MB" : "\(zip.count >> 10) KB", uzun = zip.count > 30 << 20
+                        gunluk = "Kilitlenip gönderiliyor (\(boy))…"
+                        // Uzun yüklemede ekran kapanırsa iOS bağlantıyı keser
+                        UIApplication.shared.isIdleTimerDisabled = uzun; defer { UIApplication.shared.isIdleTimerDisabled = false }
+                        no = try await b.gonder(zip) { [weak self] o in
+                            Task { @MainActor in
+                                guard let self, benim == self.sira, self.durum == .calisiyor, self.ilerleme < 0.195 else { return }
+                                self.ilerleme = max(self.ilerleme, 0.12 + 0.07 * o)
+                                if uzun { self.gunluk = "Gönderiliyor (\(boy)), yüzde \(Int(o * 100))\nBitene kadar Zipa'yı açık tut." }
+                            }
+                        }
                         if benim != sira { await b.isiSil(no!); return }
                         UserDefaults.standard.set(no, forKey: anahtar)
                     }
@@ -279,7 +288,7 @@ final class Derleyici: ObservableObject {
     nonisolated private static var macKlasoru: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mac", isDirectory: true) }
     nonisolated private static func ziple(_ k: URL) throws -> Data {
         var h: NSError?, s: Result<Data, Error> = .failure(Sorun("Proje sıkıştırılamadı."))
-        NSFileCoordinator().coordinate(readingItemAt: k, options: .forUploading, error: &h) { u in s = Result { try Data(contentsOf: u) } }
+        NSFileCoordinator().coordinate(readingItemAt: k, options: .forUploading, error: &h) { u in s = Result { try Data(contentsOf: u, options: .mappedIfSafe) } }
         if let h { throw h }
         return try s.get()
     }

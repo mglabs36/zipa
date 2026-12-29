@@ -46,9 +46,9 @@ extern "C" char *zipa_hazir_paketle(const char *uygulama, const char *tarif, con
             if (!prog.empty()) {
                 for (auto it = d.lower_bound(on); it != d.end() && it->first.compare(0, on.size(), on) == 0;) it->first.compare(on.size(), 15, "_CodeSignature/") == 0 ? it = d.erase(it) : ++it;
                 if (b.ana && !dosyaOku(p["profil"].s, d[on + "embedded.mobileprovision"] = {})) return hata("Profil okunamadı: " + b.kimlik);
-                for (auto it = d.lower_bound(on); it != d.end() && it->first.compare(0, on.size(), on) == 0; ++it) if (it->first != py) ic[it->first.substr(on.size())] = it->second;
+                for (auto it = d.lower_bound(on); it != d.end() && it->first.compare(0, on.size(), on) == 0; ++it) if (it->first != py) ic[it->first.substr(on.size())] = std::move(it->second); // büyük uygulamada ikinci kopya olmasın diye ödünç alınır
             }
-            const std::string h = imzala(pr->second, ic, b, kaynaklar); if (!h.empty()) return hata((yer.empty() ? "" : yer + ": ") + h);
+            const std::string h = imzala(pr->second, ic, b, kaynaklar); for (auto &[a, v] : ic) d[on + a] = std::move(v); if (!h.empty()) return hata((yer.empty() ? "" : yer + ": ") + h);
             if (!prog.empty()) d[on + "_CodeSignature/CodeResources"] = veri(kaynaklar);
         }
     }

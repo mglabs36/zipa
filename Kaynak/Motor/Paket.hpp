@@ -18,6 +18,7 @@ inline std::vector<std::string> satirlar(const char *m) { std::vector<std::strin
 
 inline bool dosyaOku(const std::string &yol, std::vector<uint8_t> &v) {
     FILE *k = fopen(yol.c_str(), "rb"); if (!k) return false;
+    if (fseek(k, 0, SEEK_END) == 0) { const long boy = ftell(k); if (boy > 0) v.reserve(v.size() + size_t(boy)); rewind(k); }
     uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, k)) > 0) v.insert(v.end(), b, b + n);
     return fclose(k) == 0;
 }

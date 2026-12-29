@@ -46,16 +46,33 @@ struct MacBaglantisi: Sendable {
             var r = r; if r.url?.host != "api.github.com" { r.setValue(nil, forHTTPHeaderField: "Authorization") }; return r
         }
     }
-    private func istek(_ yontem: String, _ adres: String, govde: Data? = nil, tur: String = "application/json", kabul: String = "application/vnd.github+json", gitti: (@Sendable (Double) -> Void)? = nil) async throws -> (Data, Int) {
+    private func istek(_ yontem: String, _ adres: String, govde: Data? = nil, dosya: URL? = nil, tur: String = "application/json", kabul: String = "application/vnd.github+json", gitti: (@Sendable (Double) -> Void)? = nil) async throws -> (Data, Int) {
+        var r = try hazirla(yontem, adres, kabul: kabul)
+        if govde != nil || dosya != nil { r.setValue(tur, forHTTPHeaderField: "Content-Type") }
+        let d: Data, y: URLResponse
+        if let dosya { (d, y) = try await URLSession.shared.upload(for: r, fromFile: dosya, delegate: Yonlendirme(gitti)) }
+        else { r.httpBody = govde; (d, y) = try await URLSession.shared.data(for: r, delegate: Yonlendirme(gitti)) }
+        return (d, try kodDenetle(y))
+    }
+    /// Büyük dosyalar belleğe değil doğrudan diske iner. Dosyayı çağıran siler.
+    private func indir(_ adres: String, kabul: String) async throws -> URL {
+        let (g, y) = try await URLSession.shared.download(for: try hazirla("GET", adres, kabul: kabul), delegate: Yonlendirme(nil))
+        let u = Self.gecici()
+        do { _ = try kodDenetle(y); try FileManager.default.moveItem(at: g, to: u) } catch { try? FileManager.default.removeItem(at: g); throw error }
+        return u
+    }
+    static func gecici() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
+    private func hazirla(_ yontem: String, _ adres: String, kabul: String) throws -> URLRequest {
         guard let u = URL(string: adres.hasPrefix("https://") ? adres : "https://api.github.com/repos/\(h.depo)\(adres)") else { throw Sorun("Depo adı geçersiz.") }
         var r = URLRequest(url: u); r.httpMethod = yontem; r.cachePolicy = .reloadIgnoringLocalCacheData; r.timeoutInterval = 120
         r.setValue("Bearer " + h.jeton, forHTTPHeaderField: "Authorization"); r.setValue(kabul, forHTTPHeaderField: "Accept"); r.setValue("zipa", forHTTPHeaderField: "User-Agent")
-        if let govde { r.httpBody = govde; r.setValue(tur, forHTTPHeaderField: "Content-Type") }
-        let (d, y) = try await URLSession.shared.data(for: r, delegate: Yonlendirme(gitti))
+        return r
+    }
+    private func kodDenetle(_ y: URLResponse) throws -> Int {
         let kod = (y as? HTTPURLResponse)?.statusCode ?? 0
         Sureler.githubBitis(y as? HTTPURLResponse)
         switch kod {
-        case 200..<300: return (d, kod)
+        case 200..<300: return kod
         case 401: throw Sorun("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
         case 404: throw YokHatasi(depo: h.depo)
         case 403: throw Sorun("GitHub \(h.depo) deposuna izin vermedi (\(kod)). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
@@ -67,6 +84,9 @@ struct MacBaglantisi: Sendable {
     /// Başka depolardan okuma (zipa-derle dışı)
     func al(_ adres: String) async throws -> Data {
         do { return try await istek("GET", adres).0 } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
+    }
+    func dosyaAl(_ adres: String) async throws -> URL {
+        do { return try await indir(adres, kabul: "application/vnd.github+json") } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
     }
     private func json(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
     private func veri(_ s: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: s) }
@@ -96,12 +116,14 @@ struct MacBaglantisi: Sendable {
         await isiSil(try await isAc("deneme-" + UUID().uuidString))
     }
 
-    func gonder(_ zip: Data) async throws -> Int {
+    func gonder(_ zip: Data, gitti: (@Sendable (Double) -> Void)? = nil) async throws -> Int {
+        let kilitli = Self.gecici(); defer { try? FileManager.default.removeItem(at: kilitli) }
+        try MacKilidi.kilitle(zip, h.anahtar, dosya: kilitli)
         // Tam bu sırada iptal edilirse numarası bilinmeyen bir iş kalmasın diye açma isteği yarıda kesilmez
         let no = try await Task.detached { try await isAc("is-" + UUID().uuidString) }.value
         do {
             try Task.checkCancellation()
-            _ = try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=proje", govde: try MacKilidi.kilitle(zip, h.anahtar), tur: "application/octet-stream")
+            _ = try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=proje", dosya: kilitli, tur: "application/octet-stream", gitti: gitti)
             _ = try await istek("POST", "/dispatches", govde: try veri(["event_type": "derle", "client_payload": ["id": String(no)]]))
             return no
         } catch { await isiSil(no); throw error }
@@ -114,7 +136,8 @@ struct MacBaglantisi: Sendable {
             do {
                 let i = try isOku(await istek("GET", "/releases/\(no)").0); hatalar = 0
                 if let s = i.dosyalar.first(where: { $0.ad == "sonuc" || $0.ad == "hata" }) {
-                    let ham = try await istek("GET", s.adres, kabul: "application/octet-stream").0
+                    let inen = try await indir(s.adres, kabul: "application/octet-stream"); defer { try? FileManager.default.removeItem(at: inen) }
+                    let ham = try Data(contentsOf: inen, options: .mappedIfSafe)
                     guard let v = try? MacKilidi.ac(ham, h.anahtar) else { throw Sorun("Mac'ten gelen dosyanın kilidi açılamadı. Mac ayarlarından kilit anahtarını yeniden ekle.") }
                     if s.ad == "hata" {
                         var tam = ""
@@ -173,7 +196,7 @@ struct MacBaglantisi: Sendable {
 
     /// İmzalı uygulamayı yükler; önce dosya, sonra kurulum bilgisi, en son duyuru. Yarıda kalırsa eski yayın bozulmaz.
     func yayinla(_ u: KurulacakUygulama, not: String, ilerleme: @escaping @MainActor (Double) -> Void) async throws -> Yayin {
-        let ipa = try Data(contentsOf: u.ipa), ad = "\(u.yayin).ipa"
+        let ad = "\(u.yayin).ipa"
         var adres: String?
         for n in 1...3 where adres == nil {
             do {
@@ -181,7 +204,7 @@ struct MacBaglantisi: Sendable {
                 if s == nil { s = json(try await istek("POST", "/releases", govde: try veri(["tag_name": "yayin-\(u.kimlik)", "name": u.ad, "body": "Zipa ile yayınlandı.", "prerelease": true, "make_latest": "false"])).0) }
                 guard let no = s?["id"] as? Int else { throw Sorun("GitHub'da yayın açılamadı.") }
                 for a in s?["assets"] as? [[String: Any]] ?? [] where a["name"] as? String == ad { if let i = a["id"] as? Int { _ = try await istek("DELETE", "/releases/assets/\(i)") } }
-                let y = json(try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=\(ad)", govde: ipa, tur: "application/octet-stream", gitti: { o in Task { @MainActor in ilerleme(o * 0.92) } }).0)
+                let y = json(try await istek("POST", "https://uploads.github.com/repos/\(h.depo)/releases/\(no)/assets?name=\(ad)", dosya: u.ipa, tur: "application/octet-stream", gitti: { o in Task { @MainActor in ilerleme(o * 0.92) } }).0)
                 adres = y["browser_download_url"] as? String
                 if adres == nil { throw Sorun("Dosya GitHub'a yüklenemedi.") }
             } catch let e where e is URLError || e is GeciciHata { if n == 3 { throw e }; try await Task.sleep(nanoseconds: 3_000_000_000) }
