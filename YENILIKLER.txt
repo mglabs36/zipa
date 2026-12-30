@@ -1,1 +1,2 @@
-GitHub'a yükle ekranında seçilen deponun geri "Seç"e dönmesi düzeltildi.
+Ayarlar'a GitHub depolarım eklendi: Zipa'dan yeni depo açabilir, adını ve açıklamasını değiştirebilir, silebilirsin. Her işlem ayrıca onay ister, silmek için deponun adını da yazarsın.
+GitHub'a yükle ekranına Yeni depo aç düğmesi geldi.

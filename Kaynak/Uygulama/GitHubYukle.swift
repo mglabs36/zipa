@@ -84,6 +84,7 @@ struct YukleEkrani: View {
     @State private var hata = ""
     @State private var oran: Double?
     @State private var tamam = false
+    @State private var yeniDepo = false
     private var acikDepo: Bool { depolar.first { $0.id == hedef?.depo }.map { !$0.gizli } ?? false }
 
     var body: some View {
@@ -101,11 +102,12 @@ struct YukleEkrani: View {
                             }
                             .pickerStyle(.navigationLink)
                         }
+                        if proje.depo == nil { Button { yeniDepo = true } label: { Label("Yeni depo aç", systemImage: "plus") }.disabled(oran != nil) }
                         if let h = hedef { LabeledContent("Dal", value: h.dal) }
                     } footer: {
                         VStack(alignment: .leading, spacing: 8) {
                             if acikDepo { Label("Bu depo herkese açık. Yüklediğin kodu herkes görebilir.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-                            if proje.depo == nil { Text("Yeni proje için GitHub'da boş bir depo aç, sonra Zipa anahtarına o depoyu ekle. [Depo aç](https://github.com/new) · [Anahtarı düzenle](https://github.com/settings/personal-access-tokens)") }
+                            if proje.depo == nil { Text("Boş bir depo seç ya da yeni depo aç. Gizli depon listede yoksa [Zipa anahtarına onu da ekle](https://github.com/settings/personal-access-tokens).") }
                         }
                     }
                     if !hata.isEmpty { Section { Text(hata).foregroundStyle(.red).textSelection(.enabled) } }
@@ -133,6 +135,7 @@ struct YukleEkrani: View {
                 depolar = ((try? await MacBaglantisi(hesap).depolar()) ?? []).filter { $0.id.lowercased().hasPrefix((hesap.depo.split(separator: "/").first ?? "").lowercased() + "/") }
             }
             .task(id: hedef) { await bak() }
+            .sheet(isPresented: $yeniDepo) { YeniDepoEkrani(hesap: hesap, oneri: proje.ad) { d in depolar.insert(d, at: 0); hedef = GitHubKaynagi(depo: d.id, dal: d.varsayilan) } }
         }
         .interactiveDismissDisabled(oran != nil)
     }

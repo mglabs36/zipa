@@ -8,6 +8,23 @@ func atmali(_ ne: String, _ is_: () async throws -> Void) async throws -> String
 let cikti = URL(fileURLWithPath: CommandLine.arguments[1]), dal = CommandLine.arguments[2]
 let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInfo.environment["GH_TOKEN"]!, anahtar: MacKilidi.yeniAnahtar())
 
+final class TaklitGitHub: URLProtocol {
+    static var kod = 200, son = "", sayi = 0, govde: [String: Any] = [:]
+    override class func canInit(with r: URLRequest) -> Bool { r.url?.host == "api.github.com" }
+    override class func canonicalRequest(for r: URLRequest) -> URLRequest { r }
+    override func stopLoading() {}
+    override func startLoading() {
+        var v = request.httpBody ?? Data()
+        if let s = request.httpBodyStream { s.open(); var t = [UInt8](repeating: 0, count: 4096); while true { let n = s.read(&t, maxLength: 4096); if n <= 0 { break }; v.append(contentsOf: t[0..<n]) }; s.close() }
+        let g = (try? JSONSerialization.jsonObject(with: v)) as? [String: Any] ?? [:], m = request.httpMethod ?? "", sil = m == "DELETE"
+        Self.govde = g; Self.son = m + " " + (request.url?.path ?? ""); Self.sayi += 1
+        let c = Self.kod == 200 ? (sil ? 204 : 200) : Self.kod
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: c, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        if !sil { client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["full_name": "mglabs36/" + (g["name"] as? String ?? "?"), "private": g["private"] ?? true, "description": g["description"] ?? NSNull(), "default_branch": "main"])) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 @MainActor func calis() async throws {
     let b = MacBaglantisi(hesap), depo = ProjeDeposu()
     for p in depo.projeler { depo.sil(p) }
@@ -24,6 +41,23 @@ let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInf
     final class Yazilar: @unchecked Sendable { var l: [String] = [] }; let yazilar = Yazilar()
     let gelenVeri = try await zb.bekle(ta, apk: true) { yazilar.l.append($0) }; await zb.isiSil(ta)
     print("  \(yazilar.l.map { $0.replacingOccurrences(of: "\n", with: " ") })"); try dogru(gelenVeri == buyukVeri && yazilar.l.first == "Derlendi, indiriliyor (60 MB)…", "sonuç eksiksiz indi")
+
+    print("== Depo yönetimi (taklit GitHub; gerçek depoya dokunmaz)")
+    URLProtocol.registerClass(TaklitGitHub.self)
+    let ye = try await b.depoAc("Yeni-Depo", aciklama: "ş", gizli: true)
+    try dogru(ye.id == "mglabs36/Yeni-Depo" && ye.gizli && ye.aciklama == "ş" && TaklitGitHub.son == "POST /user/repos" && TaklitGitHub.govde["private"] as? Bool == true, "gizli depo açıldı")
+    let yd = try await b.depoDuzenle(ye, ad: "Baska-Ad", aciklama: "yeni"); try dogru(yd.id == "mglabs36/Baska-Ad" && yd.aciklama == "yeni" && TaklitGitHub.son == "PATCH /repos/mglabs36/Yeni-Depo", "ad değişti")
+    let onceki = TaklitGitHub.sayi
+    _ = try await atmali("adı yanlış yazarak silme") { try await b.depoSil(yd, yazilan: "baska-ad") }
+    for d in ["mglabs36/zipa", "mglabs36/zipa-derle", "MGLabs36/Zipa", "apple/swift"] { let k = GitHubDeposu(id: d, gizli: false, tarih: nil, varsayilan: "main")
+        _ = try await atmali("\(d) silme") { try await b.depoSil(k, yazilan: k.ad) }; _ = try await atmali("\(d) ad değiştirme") { _ = try await b.depoDuzenle(k, ad: "x", aciklama: "") } }
+    try dogru(TaklitGitHub.sayi == onceki, "engellenenlerde istek hiç gitmedi")
+    try await b.depoSil(yd, yazilan: "Baska-Ad"); try dogru(TaklitGitHub.son == "DELETE /repos/mglabs36/Baska-Ad", "depo silindi")
+    TaklitGitHub.kod = 403; let iz = try await atmali("izinsiz anahtar") { _ = try await b.depoAc("a", aciklama: "", gizli: true) }; try dogru(iz.contains("Administration"), "eksik izin söylendi")
+    TaklitGitHub.kod = 401; let sr = try await atmali("süresi dolmuş anahtar") { try await b.depoSil(yd, yazilan: "Baska-Ad") }; try dogru(sr.contains("Süresi"), "anahtar sorunu söylendi")
+    TaklitGitHub.kod = 422; let ay = try await atmali("aynı ad") { _ = try await b.depoAc("a", aciklama: "", gizli: true) }; try dogru(ay.contains("zaten"), "aynı ad söylendi")
+    URLProtocol.unregisterClass(TaklitGitHub.self)
+    try dogru(DepoAdi.oner("Yılan Oyunu: Şahane/2") == "Yilan-Oyunu-Sahane-2" && DepoAdi.oner("İğde") == "Igde" && !DepoAdi.gecerli("a b") && !DepoAdi.gecerli("ş") && !DepoAdi.gecerli("..") && DepoAdi.gecerli("a.b_c-1"), "depo adları")
 
     print("== Dal sürümleri")
     let dallar = try await b.dallar(GitHubDeposu(id: "mglabs36/MG-Muzik", gizli: false, tarih: nil, varsayilan: "main"))
@@ -91,6 +125,12 @@ let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInf
     // 0.1.41 ile eklenmiş büyük proje: Gradle dosyaları sonradan iner
     if maas.hafif { print("  hafif") }
     maas.bilgi["hedefler"] = nil; depo.kaydet(maas); depo.okunacak.insert(maas.id); await depo.yenidenOku(maas.id); try dogru(depo.projeler.first { $0.id == maas.id }!.ikisiDe, "eski kayıt yeniden okundu")
+
+    print("== Deposu değişen proje")
+    let bp = depo.projeler.first { $0.depo != nil && !$0.hafif }!, eskiDepo = bp.depo!.depo, bs = bp.sha
+    depo.depoAdiDegisti(eskiDepo, "mglabs36/yeni-ad"); var bg = depo.projeler.first { $0.id == bp.id }!; try dogru(bg.depo?.depo == "mglabs36/yeni-ad" && bg.sha == bs, "ad değişince proje yeni depoya bağlı")
+    depo.depoSilindi("mglabs36/yeni-ad"); bg = depo.projeler.first { $0.id == bp.id }!; try dogru(bg.depo == nil && FileManager.default.fileExists(atPath: bg.depoKoku.path), "depo silinince proje telefonda duruyor")
+    depo.kaydet(bp)
 
     print("== Dışa aktarma ve geri ekleme")
     func disari(_ p: Proje) async throws -> URL { let z = try await DisaAktar.hazirla(p, b); print("  \(z.lastPathComponent), \((try FileManager.default.attributesOfItem(atPath: z.path)[.size] as? Int ?? 0) >> 10) KB"); return z }

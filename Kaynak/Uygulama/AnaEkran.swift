@@ -17,7 +17,7 @@ struct AnaEkran: View {
             ProjelerEkrani(depo: depo, imza: imza, guncelleme: guncelleme, mac: mac, uyarilar: uyarilar).tabItem { Label("Projeler", systemImage: "square.stack.3d.up.fill") }.tag(0)
             YayinlarEkrani(mac: .ortak).tabItem { Label("Yayınlar", systemImage: "paperplane.fill") }.tag(1)
             TelefonlarSekmesi(imza: imza).tabItem { Label("Telefonlar", systemImage: "iphone") }.tag(2)
-            AyarlarEkrani(imza: imza, mac: .ortak, guncelleme: guncelleme).tabItem { Label("Ayarlar", systemImage: "gearshape.fill") }.badge((guncelleme.yeni == nil ? 0 : 1) + uyarilar.count).tag(3)
+            AyarlarEkrani(projeler: depo, imza: imza, mac: .ortak, guncelleme: guncelleme).tabItem { Label("Ayarlar", systemImage: "gearshape.fill") }.badge((guncelleme.yeni == nil ? 0 : 1) + uyarilar.count).tag(3)
         }
         .task(id: evre) { if evre == .active { if let m = mac.hesap { Derleyici.surdur(depo.projeler, m) }; await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil(); await depo.yeniKodaBak(m) } } }
         .onChange(of: evre) { e in if e == .background { Haberci.ortak?.arkaPlanda() } else if e == .active { Haberci.ortak?.onde() } }
@@ -148,12 +148,14 @@ private struct OtekiDerleme: View {
 
 /// Apple anahtarı, Mac bağlantısı ve sürüm
 struct AyarlarEkrani: View {
+    let projeler: ProjeDeposu
     @ObservedObject var imza: ImzaDeposu
     @ObservedObject var mac: MacDeposu
     @ObservedObject var guncelleme: Guncelleme
     @State private var imzaAcik = false
     @State private var macAcik = false
     @State private var apkAcik = false
+    @State private var depolarAcik = false
     @ObservedObject private var apk = ApkAnahtarDeposu.ortak
     @AppStorage("sureBildirimi") private var bildir = false
     @AppStorage("derlemeBildirimi") private var derlemeBildir = true
@@ -167,6 +169,7 @@ struct AyarlarEkrani: View {
                     satir("GitHub'da derleme", "desktopcomputer", mac.hesap != nil, Sureler.github) { macAcik = true }
                     Button { apkAcik = true } label: { LabeledContent { Text(apk.anahtar == nil ? "İlk APK'da üretilir" : apk.yedekVar ? "Yedekli" : "Yedeğini al").foregroundStyle(apk.anahtar != nil && !apk.yedekVar ? Color.zipaTuruncu : .secondary) } label: { Label { Text("APK imzası").foregroundStyle(Color.primary) } icon: { Image(systemName: "signature") } } }
                 } footer: { Text("Anahtarların yalnızca bu telefonun Keychain'inde durur.") }
+                if mac.hesap != nil { Section { Button { depolarAcik = true } label: { Label { Text("GitHub depolarım").foregroundStyle(Color.primary) } icon: { Image(systemName: "folder.badge.gearshape") } } } footer: { Text("Yeni depo aç, adını değiştir ya da sil.") } }
                 Section {
                     Toggle("Derleme bitince haber ver", isOn: $derlemeBildir)
                 } footer: { Text("Zipa kapalıyken GitHub'daki iş biterse bildirim gelir. iOS yüzünden birkaç dakika gecikebilir. Zipa'yı uygulama değiştiriciden yukarı atarsan gelmez.") }
@@ -189,6 +192,7 @@ struct AyarlarEkrani: View {
             .sheet(isPresented: $apkAcik) { ApkAnahtarEkrani() }
             .sheet(isPresented: $imzaAcik) { ImzaEkrani(depo: imza) }
             .sheet(isPresented: $macAcik) { MacEkrani(depo: mac) }
+            .sheet(isPresented: $depolarAcik) { if let h = mac.hesap { DepolarEkrani(projeler: projeler, hesap: h) } }
         }
     }
     private func satir(_ ad: String, _ simge: String, _ hazir: Bool, _ bitis: Date?, _ is_: @escaping () -> Void) -> some View {

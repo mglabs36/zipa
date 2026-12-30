@@ -96,14 +96,14 @@ struct MacBaglantisi: Sendable {
         case 404: throw YokHatasi(depo: depo)
         case 403, 429:
             if kod == 429 || y?.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" { throw GeciciHata(kod: kod, mesaj: "GitHub'a bu saat içinde çok istek gitti. Biraz sonra yeniden dene.") }
-            throw IzinHatasi("GitHub \(depo) deposuna izin vermedi. Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
+            throw IzinHatasi("GitHub \(depo) deposuna izin vermedi. Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.", reddedildi: true)
         default: throw GeciciHata(kod: kod)
         }
     }
     struct YokHatasi: LocalizedError { let depo: String; var errorDescription: String? { "GitHub \(depo) deposunda bunu bulamadı (404). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı." } }
     struct GeciciHata: LocalizedError { let kod: Int; var mesaj: String?; var errorDescription: String? { mesaj ?? "GitHub yanıt vermedi (\(kod))." } }
     /// Erişim anahtarı düzeltilince geçer; süren iş atılmaz
-    struct IzinHatasi: LocalizedError { let errorDescription: String?; init(_ m: String) { errorDescription = m } }
+    struct IzinHatasi: LocalizedError { let errorDescription: String?, reddedildi: Bool; init(_ m: String, reddedildi: Bool = false) { errorDescription = m; self.reddedildi = reddedildi } }
     /// Başka depolardan okuma (zipa-derle dışı)
     func al(_ adres: String, kabul: String = "application/vnd.github+json") async throws -> Data {
         do { return try await istek("GET", adres, kabul: kabul).0 } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct GitHubKaynagi: Hashable, Sendable { let depo: String, dal: String; var ad: String { String(depo.split(separator: "/").last ?? "") } }
-struct GitHubDeposu: Identifiable, Hashable, Sendable { let id: String, gizli: Bool, tarih: Date?, varsayilan: String; var ad: String { String(id.split(separator: "/").last ?? "") } }
+struct GitHubDeposu: Identifiable, Hashable, Sendable { let id: String, gizli: Bool, tarih: Date?, varsayilan: String; var aciklama = ""; var ad: String { String(id.split(separator: "/").last ?? "") } }
 struct GitHubDali: Identifiable, Hashable, Sendable { let id: String, sha: String; var tarih: Date?, not: String }
 
 /// Zip indirmeden GitHub'daki depodan proje alma
@@ -78,6 +78,9 @@ extension MacBaglantisi {
     private static func tarih(_ s: Any?) -> Date? { (s as? String).flatMap { ISO8601DateFormatter().date(from: $0) } }
     private func dizi(_ adres: String) async throws -> [[String: Any]] { (try JSONSerialization.jsonObject(with: await al(adres))) as? [[String: Any]] ?? [] }
 
+    static func depoOku(_ r: [String: Any]) -> GitHubDeposu? {
+        (r["full_name"] as? String).map { GitHubDeposu(id: $0, gizli: r["private"] as? Bool ?? false, tarih: tarih(r["pushed_at"]), varsayilan: r["default_branch"] as? String ?? "main", aciklama: r["description"] as? String ?? "") }
+    }
     /// Anahtarın gördüğü depolar ile hesabın herkese açık depoları
     func depolar() async throws -> [GitHubDeposu] {
         let sahip = String(h.depo.split(separator: "/").first ?? "")
@@ -85,8 +88,8 @@ extension MacBaglantisi {
         l += (try? await dizi("https://api.github.com/user/repos?per_page=100&sort=pushed")) ?? []
         var g = Set<String>()
         return l.compactMap { r -> GitHubDeposu? in
-            guard let ad = r["full_name"] as? String, ad.lowercased() != h.depo.lowercased(), g.insert(ad).inserted else { return nil }
-            return GitHubDeposu(id: ad, gizli: r["private"] as? Bool ?? false, tarih: Self.tarih(r["pushed_at"]), varsayilan: r["default_branch"] as? String ?? "main")
+            guard let d = Self.depoOku(r), d.id.lowercased() != h.depo.lowercased(), g.insert(d.id).inserted else { return nil }
+            return d
         }.sorted { ($0.tarih ?? .distantPast) > ($1.tarih ?? .distantPast) }
     }
     /// Dallar, son değişiklik tarihine göre. Eski kodu yanlışlıkla almamak için tarih ve son not da gelir.
