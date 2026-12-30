@@ -1,1 +1,1 @@
-Flutter projeleri artık telefonda Ad Hoc ile imzalanıyor: "Program dosyası 64 bit Mach-O değil" hatası giderildi.
+GitHub'a yükle ekranında seçilen deponun geri "Seç"e dönmesi düzeltildi.

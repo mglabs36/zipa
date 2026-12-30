@@ -127,7 +127,9 @@ struct YukleEkrani: View {
                 if !tamam { ToolbarItem(placement: .confirmationAction) { Button("Yükle", action: yukle).disabled(oran != nil || plan?.bos ?? true) } }
             }
             .task {
-                hedef = proje.depo
+                // Depo listesinden geri dönünce bu bölüm yeniden çalışır; seçilen depo silinmemeli
+                guard depolar.isEmpty else { return }
+                if hedef == nil { hedef = proje.depo }
                 depolar = ((try? await MacBaglantisi(hesap).depolar()) ?? []).filter { $0.id.lowercased().hasPrefix((hesap.depo.split(separator: "/").first ?? "").lowercased() + "/") }
             }
             .task(id: hedef) { await bak() }
