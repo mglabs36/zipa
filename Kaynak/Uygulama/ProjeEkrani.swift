@@ -45,8 +45,8 @@ struct ProjeEkrani: View {
         .confirmationDialog("\(proje.ad) silinsin mi?", isPresented: $silinsinMi, titleVisibility: .visible) {
             Button("Projeyi sil", role: .destructive) { depo.sil(proje); kapat() }
         } message: { Text(Self.silmeNotu(proje)) }
-        .onAppear { tazele(); if depo.derlenecek == proje.id { depo.derlenecek = nil; if hazir { derle(); return } }; if derleyici.durum == .bekliyor, Derleyici.bekleyen(proje) != nil, hazir { derle() } }
-        .onDisappear { if FileManager.default.fileExists(atPath: proje.klasor.path) { depo.kaydet(proje) }; if sayfa == nil { kurulum.durdur() } }
+        .onAppear { tazele(); if depo.derlenecek == proje.id { depo.derlenecek = nil; if hazir { derle(); return } }; if let m = mac.hesap { Derleyici.surdur([proje], m) } }
+        .onDisappear { birak(); if sayfa == nil { kurulum.durdur() } }
         .confirmationDialog("Derleme iptal edilsin mi?", isPresented: $iptalMi, titleVisibility: .visible) {
             Button("Derlemeyi iptal et", role: .destructive) { derleyici.iptal() }
             Button("Sürsün", role: .cancel) {}
@@ -58,6 +58,14 @@ struct ProjeEkrani: View {
         .onSubmit { depo.kaydet(proje) }
     }
 
+    /// Çıkarken yazılanlar saklanır. Hedef başka yerden (bildirim) değiştirildiyse eski seçim onu geri almaz.
+    private func birak() {
+        guard FileManager.default.fileExists(atPath: proje.klasor.path) else { return }
+        var p = proje; if p.ikisiDe, let g = depo.projeler.first(where: { $0.id == p.id }), g.apk != p.apk { p.apk = g.apk }
+        depo.kaydet(p)
+    }
+    /// iPhone ya da Android derlemesi sürerken kod yenilenmez, yoksa o derleme iptal olurdu
+    private var suruyor: Bool { calisiyor || Derleyici.suruyor(proje.id) }
     @ViewBuilder private var ustBolum: some View {
             Section {
                 HStack(spacing: 16) {
@@ -85,8 +93,8 @@ struct ProjeEkrani: View {
     @ViewBuilder private var yeniKodBolumu: some View {
             if depo.yeniKod.contains(proje.id), proje.depo != nil, mac.hesap != nil {
                 Section {
-                    Button { yeniKod(derle: true) } label: { Label("Son kodu al ve derle", systemImage: "arrow.triangle.2.circlepath").fontWeight(.semibold) }.disabled(calisiyor || depo.aciliyor)
-                } header: { Label("GitHub'da yeni kod var", systemImage: "sparkles").foregroundStyle(Color.zipaTuruncu) } footer: { Text("Sürüm kendiliğinden artar, derleme hemen başlar.") }
+                    Button { yeniKod(derle: true) } label: { Label("Son kodu al ve derle", systemImage: "arrow.triangle.2.circlepath").fontWeight(.semibold) }.disabled(suruyor || depo.aciliyor)
+                } header: { Label("GitHub'da yeni kod var", systemImage: "sparkles").foregroundStyle(Color.zipaTuruncu) } footer: { Text(suruyor ? "Önce süren derlemenin bitmesi gerekir." : "Sürüm kendiliğinden artar, derleme hemen başlar.") }
             }
     }
     @ViewBuilder private var ayarBolumu: some View {
@@ -191,7 +199,7 @@ struct ProjeEkrani: View {
             }
             if !Derleyici.kayitlar(proje.isNo).isEmpty { Button { sayfa = .onceki } label: { Label("Önceki sürümler", systemImage: "clock.arrow.circlepath") }.disabled(calisiyor) }
             if proje.depo != nil, mac.hesap != nil {
-                Button { yeniKod(derle: false) } label: { Label("Son kodu GitHub'dan al", systemImage: "arrow.triangle.2.circlepath") }.disabled(calisiyor || depo.aciliyor)
+                Button { yeniKod(derle: false) } label: { Label(suruyor && !calisiyor ? "Son kodu al (öteki derleme sürüyor)" : "Son kodu GitHub'dan al", systemImage: "arrow.triangle.2.circlepath") }.disabled(suruyor || depo.aciliyor)
             }
             Section {
                 if let ipa { ShareLink(item: ipa) { Label(proje.apk ? "APK'yı paylaş" : "IPA'yı paylaş", systemImage: "square.and.arrow.up") } }

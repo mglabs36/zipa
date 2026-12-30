@@ -22,7 +22,7 @@ let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInf
     var yr = URLRequest(url: URL(string: "https://uploads.github.com/repos/mglabs36/zipa/releases/\(ta)/assets?name=sonuc")!); yr.httpMethod = "POST"; yr.setValue("Bearer " + zh.jeton, forHTTPHeaderField: "Authorization"); yr.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
     _ = try await URLSession.shared.upload(for: yr, from: try MacKilidi.kilitle(buyukVeri, zh.anahtar))
     final class Yazilar: @unchecked Sendable { var l: [String] = [] }; let yazilar = Yazilar()
-    let gelenVeri = try await zb.bekle(ta, apk: true) { yazilar.l.append($0) }
+    let gelenVeri = try await zb.bekle(ta, apk: true) { yazilar.l.append($0) }; await zb.isiSil(ta)
     print("  \(yazilar.l.map { $0.replacingOccurrences(of: "\n", with: " ") })"); try dogru(gelenVeri == buyukVeri && yazilar.l.first == "Derlendi, indiriliyor (60 MB)…", "sonuç eksiksiz indi")
 
     print("== Dal sürümleri")
@@ -115,6 +115,36 @@ let hesap = MacHesabi(depo: "mglabs36/zipa-derle", jeton: ProcessInfo.processInf
     try dogru(Derleyici.kayitlar(y2.id).map(\.surum) == ["1.5"] && fm.fileExists(atPath: kd.appendingPathComponent("1000/A.ipa").path), "eski düzen taşındı")
     let y3 = try await al(kz.depo, kz.dal, derle: true); try dogru(Derleyici.kayitlar(y3.id).map(\.surum) == ["1.5"] && y3.surum == "1.5.1" && depo.derlenecek == y3.id, "kod yenilenince derleme saklandı, sürüm arttı: \(y3.surum)")
     let d = Derleyici.icin(y3); try dogru(d.durum == .bekliyor, "yeni kod derlenmeyi bekliyor"); d.don(y3, Derleyici.kayitlar(y3.id)[0]); try dogru(d.kurulacak?.surum == "1.5" && d.eski, "önceki sürüme dönüldü")
+    print("== Zipa kapanıp açılınca süren iş")
+    let q = depo.projeler.first { $0.id != y3.id && !$0.apk && $0.depo != nil }!
+    func eskiKoy(_ p: Proje) throws { let k = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("derlemeler/\(p.isNo)/1500")
+        try fm.createDirectory(at: k, withIntermediateDirectories: true); try Data("eski".utf8).write(to: k.appendingPathComponent("A.ipa")); try JSONEncoder().encode(Derleyici.Kayit(dosya: "A.ipa", ad: p.ad, kimlik: p.kimlik, surum: "1.0", yayin: 1500, imzali: true, yazi: "A.ipa hazır")).write(to: k.appendingPathComponent("kayit.json")) }
+    func isAc(_ ad: String, _ dosya: String?) async throws -> Int {
+        let no = try await zb.yaz("POST", "https://api.github.com/repos/mglabs36/zipa/releases", ["tag_name": ad + "-" + dal, "name": "Deneme", "draft": true, "body": "derleniyor"])["id"] as! Int
+        if let dosya { var r = yr; r.url = URL(string: "https://uploads.github.com/repos/mglabs36/zipa/releases/\(no)/assets?name=sonuc"); _ = try await URLSession.shared.upload(for: r, from: try MacKilidi.kilitle(try Data(contentsOf: URL(fileURLWithPath: dosya)), zh.anahtar)) }
+        return no
+    }
+    func silindi(_ no: Int) async throws -> Bool { for _ in 0..<15 { do { _ = try await zb.al("https://api.github.com/repos/mglabs36/zipa/releases/\(no)") } catch is Sorun { return true }; try await Task.sleep(nanoseconds: 2_000_000_000) }; return false }
+    func bekle(_ d: Derleyici, _ kosul: (Derleyici.Durum) -> Bool) async throws { for _ in 0..<120 where !kosul(d.durum) { try await Task.sleep(nanoseconds: 500_000_000) } }
+    let ud = UserDefaults.standard; ud.set(false, forKey: "derlemeBildirimi") // komut satırı programı bildirim gönderemez
+    let paketler = cikti.deletingLastPathComponent()
+    // iPhone: eski derleme varken biten iş alınır
+    var qi = q; qi.kimlik = "com.mglabs.sonuc"; depo.kaydet(qi); try eskiKoy(qi)
+    let n1 = try await isAc("sonuc-ios", paketler.appendingPathComponent("ios.zip").path); ud.set(n1, forKey: "macisi|" + qi.isNo); ud.set(Date().timeIntervalSince1970 - 600, forKey: "macbas|" + qi.isNo)
+    let qd = Derleyici.icin(qi); try dogru({ if case .bitti = qd.durum { return true }; return false }(), "açılışta eski derleme duruyor"); try dogru(Derleyici.suruyor(qi.id), "iş sürüyor sayılıyor")
+    Derleyici.surdur(depo.projeler, zh); try dogru(qd.durum == .calisiyor, "iş kendiliğinden sürdü"); try await bekle(qd) { $0 != .calisiyor }
+    try dogru(qd.durum == .imzaBekliyor, "biten derleme alındı, imza soruluyor: \(qd.gunluk)"); let g1 = try await silindi(n1); try dogru(g1 && Derleyici.bekleyen(qi) == nil && !Derleyici.suruyor(qi.id), "telefona yazıldıktan sonra GitHub'dan silindi")
+    // Android: seçili taraf iPhone iken Android'in işi de alınır
+    var qa = depo.projeler.first { $0.ikisiDe && $0.depo != nil && $0.id != qi.id }!; qa.apk = false; depo.kaydet(qa); var qb = qa; qb.apk = true; qb.kimlik = "com.mglabs.sonuc"; qa.bilgi["secilenApkKimlik"] = "com.mglabs.sonuc"; depo.kaydet(qa)
+    let n2 = try await isAc("sonuc-apk", paketler.appendingPathComponent("apk.zip").path); ud.set(n2, forKey: "macisi|" + qb.isNo); let ad = Derleyici.icin(qb)
+    Derleyici.surdur(depo.projeler, zh); try await bekle(ad) { $0 != .calisiyor }; print("  Android: \(ad.durum), \(ad.gunluk.prefix(120))")
+    if case .bitti = ad.durum { let g2 = try await silindi(n2); try dogru(g2 && Derleyici.bekleyen(qb) == nil, "APK imzalandı, sonra GitHub'dan silindi") } else { try dogru(ad.durum == .hata && Derleyici.bekleyen(qb) == n2, "imza atılamayınca biten derleme GitHub'da durdu"); Derleyici.unut(qb.id); _ = try await silindi(n2) }
+    // Süre ve kodun yenilenmesi
+    let n3 = try await isAc("sonuc-suren", nil); ud.set(n3, forKey: "macisi|" + qa.isNo); ud.set(Date().timeIntervalSince1970 - 40 * 60, forKey: "macbas|" + qa.isNo); let sd = Derleyici.icin(qa); Derleyici.surdur(depo.projeler, zh)
+    for _ in 0..<40 where !sd.gunluk.contains("40 dk") { try await Task.sleep(nanoseconds: 500_000_000) }; try dogru(sd.gunluk.contains("40 dk") && sd.gunluk.contains("Normalden uzun"), "süre baştan sayılıyor, uyarı çıkıyor: \(sd.gunluk)")
+    _ = try await atmali("derleme sürerken kod yenileme") { _ = try await al(qa.depo!.depo, qa.depo!.dal) }
+    sd.iptal(); let g3 = try await silindi(n3); try dogru(g3 && !Derleyici.suruyor(qa.id), "iptal GitHub'daki işi sildi")
+    let yok = try await atmali("GitHub'da olmayan iş") { _ = try await zb.bekle(n3) { _ in } }; try dogru(yok.contains("artık yok"), "anlaşılır ileti")
 }
 Task { @MainActor in do { try await calis(); print("UÇTAN UCA TAMAM"); exit(0) } catch { print("HATA: \(error)"); exit(1) } }
 dispatchMain()

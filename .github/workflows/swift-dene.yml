@@ -38,4 +38,5 @@ jobs:
           bash deneme/uctan.sh > d.log 2>&1 && KOD=0 || KOD=$?
           tail -100 d.log; [ $KOD = 0 ] && T=notice || T=error
           { [ $KOD = 0 ] || grep -nE 'error:|HATA|YANLI' d.log | head -25; tail -90 d.log | cut -c1-400; } | python3 -c 'import sys;print("::'$T'::"+sys.stdin.read()[-20000:].replace("%","%25").replace("\r","").replace("\n","%0A"))'
+          tail -34 d.log | cut -c1-260 | head -c 3800 | python3 -c 'import sys;print("::notice title=son::"+sys.stdin.buffer.read().decode("utf-8","ignore").replace("%","%25").replace("\r","").replace("\n","%0A"))'
           exit $KOD

@@ -92,16 +92,18 @@ struct MacBaglantisi: Sendable {
         Sureler.githubBitis(y)
         switch kod {
         case 200..<300: return kod
-        case 401: throw Sorun("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
+        case 401: throw IzinHatasi("GitHub erişim anahtarını kabul etmedi. Süresi dolmuş ya da yanlış yapıştırılmış olabilir.")
         case 404: throw YokHatasi(depo: depo)
         case 403, 429:
-            if kod == 429 || y?.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" { throw Sorun("GitHub'a bu saat içinde çok istek gitti. Biraz sonra yeniden dene.") }
-            throw Sorun("GitHub \(depo) deposuna izin vermedi. Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
+            if kod == 429 || y?.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" { throw GeciciHata(kod: kod, mesaj: "GitHub'a bu saat içinde çok istek gitti. Biraz sonra yeniden dene.") }
+            throw IzinHatasi("GitHub \(depo) deposuna izin vermedi. Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı.")
         default: throw GeciciHata(kod: kod)
         }
     }
     struct YokHatasi: LocalizedError { let depo: String; var errorDescription: String? { "GitHub \(depo) deposunda bunu bulamadı (404). Erişim anahtarında bu depo seçili ve Contents izni Read and write olmalı." } }
-    struct GeciciHata: LocalizedError { let kod: Int; var errorDescription: String? { "GitHub yanıt vermedi (\(kod))." } }
+    struct GeciciHata: LocalizedError { let kod: Int; var mesaj: String?; var errorDescription: String? { mesaj ?? "GitHub yanıt vermedi (\(kod))." } }
+    /// Erişim anahtarı düzeltilince geçer; süren iş atılmaz
+    struct IzinHatasi: LocalizedError { let errorDescription: String?; init(_ m: String) { errorDescription = m } }
     /// Başka depolardan okuma (zipa-derle dışı)
     func al(_ adres: String, kabul: String = "application/vnd.github+json") async throws -> Data {
         do { return try await istek("GET", adres, kabul: kabul).0 } catch is YokHatasi { throw Sorun("GitHub'da bulunamadı. Depo gizliyse Zipa anahtarına onu da ekle.") }
@@ -121,7 +123,7 @@ struct MacBaglantisi: Sendable {
     private func json(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] }
     private func veri(_ s: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: s) }
     private func isOku(_ d: Data) throws -> Is {
-        let j = json(d); guard let no = j["id"] as? Int else { throw Sorun("GitHub'dan beklenmeyen yanıt geldi.") }
+        let j = json(d); guard let no = j["id"] as? Int else { throw GeciciHata(kod: 200, mesaj: "GitHub'dan beklenmeyen yanıt geldi.") }
         return Is(no: no, durum: j["body"] as? String ?? "", dosyalar: (j["assets"] as? [[String: Any]] ?? []).filter { $0["state"] as? String == "uploaded" }.compactMap { a in (a["name"] as? String).flatMap { n in (a["url"] as? String).map { Dosya(ad: n, adres: $0, boy: a["size"] as? Int ?? 0) } } })
     }
     private func isAc(_ ad: String) async throws -> Int { try isOku(await istek("POST", "/releases", govde: veri(["tag_name": ad, "name": "Derleme", "draft": true, "body": "bekliyor"])).0).no }
@@ -159,7 +161,7 @@ struct MacBaglantisi: Sendable {
         } catch { await isiSil(no); throw error }
     }
 
-    /// Sonucu bekler. Hata verirse işi çağıran siler. Uygulama arka plana geçince bekleme durur, dönünce kaldığı yerden sürer.
+    /// Sonucu bekler. İşi GitHub'dan çağıran siler; sonuç telefona yazılmadan silinmemelidir. Uygulama arka plana geçince bekleme durur, dönünce kaldığı yerden sürer.
     func bekle(_ no: Int, apk: Bool = false, durum: @escaping @MainActor @Sendable (String) -> Void) async throws -> Data {
         var hatalar = 0, devam: Data?
         while true {
@@ -174,7 +176,6 @@ struct MacBaglantisi: Sendable {
                         if let g = i.dosyalar.first(where: { $0.ad == "gunluk" }), let ham = try? await istek("GET", g.adres, kabul: "application/octet-stream").0, let t = try? MacKilidi.ac(ham, h.anahtar) { tam = String(decoding: t, as: UTF8.self) }
                         throw DerlemeHatasi(ozet: String(decoding: v, as: UTF8.self), gunluk: tam)
                     }
-                    await isiSil(no)
                     return v
                 }
                 switch i.durum {
@@ -184,16 +185,17 @@ struct MacBaglantisi: Sendable {
                 case "anahtar-yanlis": throw Sorun("GitHub'daki kilit anahtarı bu telefondakiyle aynı değil. GitHub'da derleme ayarından yeniden ekle.")
                 case "kod-yok": throw Sorun("GitHub projenin kodunu veremedi. İndirme adresinin süresi dolmuş olabilir, yeniden dene.")
                 case "iptal": throw Sorun("GitHub şu an boş \(apk ? "makine" : "Mac") bulamadı. Biraz sonra yeniden dene.")
-                case "durdu": throw Sorun("GitHub'daki iş yarıda kaldı. Yeniden dene.")
+                case "durdu": throw Sorun("GitHub'daki iş yarıda kaldı: makine çöktü ya da derleme 1 saati aştı. Yeniden derle.")
                 default: break
                 }
             } catch let e where e is URLError || e is GeciciHata {
-                hatalar += 1; if hatalar > 40 { throw e }
+                hatalar += 1
                 // Zipa arka plandan dönünce ilk istek hep yarıda kalmış olur; bu bağlantı sorunu değildir
                 if hatalar == 1 { try await Task.sleep(nanoseconds: 1_000_000_000); continue }
-                await durum("Bağlantı yok, yeniden deneniyor…")
-            }
-            try await Task.sleep(nanoseconds: 8_000_000_000)
+                // Derleme GitHub'da sürdüğü için ne kadar uzarsa uzasın vazgeçilmez
+                await durum(e is URLError ? "Bağlantı yok, yeniden deneniyor…" : "GitHub yanıt vermiyor, yeniden deneniyor…")
+            } catch is YokHatasi { throw Sorun("Bu derleme GitHub'da artık yok. Yeniden derle.") }
+            try await Task.sleep(nanoseconds: hatalar > 20 ? 30_000_000_000 : 8_000_000_000)
         }
     }
 

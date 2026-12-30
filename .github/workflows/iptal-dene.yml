@@ -1,0 +1,42 @@
+name: İptal denemesi
+# Zipa'da iptal edilen işin GitHub'da da durduğunu dener. Beklenen: çalıştırma 'cancelled' biter, "mac" 10 dakika sürmez.
+on:
+  push: { branches: [dene], paths: [".github/workflows/iptal-dene.yml", "mac/kasa.js"] }
+permissions: {}
+jobs:
+  hazirla:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    outputs: { no: "${{ steps.a.outputs.no }}" }
+    steps:
+      - id: a
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: echo "no=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="iptal-dene-$GITHUB_RUN_ID" -f name=Deneme -F draft=true -f body=derleniyor --jq .id)" >> "$GITHUB_OUTPUT"
+  iptal-izle:
+    needs: hazirla
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions: { contents: write, actions: write }
+    env: { GH_TOKEN: "${{ github.token }}", IS: "${{ needs.hazirla.outputs.no }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: node mac/kasa.js nobet
+  mac:
+    needs: hazirla
+    runs-on: ubuntu-latest
+    steps: [{ run: sleep 600 }]
+  iptal-et:
+    needs: hazirla
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps: [{ run: "sleep 45; gh api -X DELETE repos/$GITHUB_REPOSITORY/releases/${{ needs.hazirla.outputs.no }}" }]
+  iptal-haber:
+    needs: [hazirla, mac]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", IS: "${{ needs.hazirla.outputs.no }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: node mac/kasa.js haber cancelled

@@ -19,7 +19,7 @@ struct AnaEkran: View {
             TelefonlarSekmesi(imza: imza).tabItem { Label("Telefonlar", systemImage: "iphone") }.tag(2)
             AyarlarEkrani(imza: imza, mac: .ortak, guncelleme: guncelleme).tabItem { Label("Ayarlar", systemImage: "gearshape.fill") }.badge((guncelleme.yeni == nil ? 0 : 1) + uyarilar.count).tag(3)
         }
-        .task(id: evre) { if evre == .active { await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil(); await depo.yeniKodaBak(m) } } }
+        .task(id: evre) { if evre == .active { if let m = mac.hesap { Derleyici.surdur(depo.projeler, m) }; await guncelleme.denetle(); await Sureler.bildirimleriKur(); if let m = mac.hesap { await MacBaglantisi(m).artiklariSil(); await depo.yeniKodaBak(m) } } }
         .onChange(of: evre) { e in if e == .background { Haberci.ortak?.arkaPlanda() } else if e == .active { Haberci.ortak?.onde() } }
         .onAppear {
             Haberci.acilacak = { no in
@@ -121,11 +121,13 @@ private struct ProjeSatiri: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(proje.ad).font(.headline)
                 Text(durum).font(.subheadline).foregroundStyle(derleyici.durum == .hata ? Color.red : .secondary).lineLimit(1)
+                if proje.ikisiDe { OtekiDerleme(derleyici: .icin(oteki), ad: oteki.apk ? "Android" : "iPhone") }
             }
             if yeniKod { Spacer(minLength: 4); Text("Yeni kod").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).foregroundStyle(.white).background(Color.zipaTuruncu, in: Capsule()) }
         }
         .padding(.vertical, 4)
     }
+    private var oteki: Proje { var p = proje; p.apk.toggle(); return p }
     private var durum: String {
         switch derleyici.durum {
         case .calisiyor: return derleyici.gunluk.split(separator: "\n").first.map(String.init) ?? "Derleniyor"
@@ -135,6 +137,13 @@ private struct ProjeSatiri: View {
         case .bekliyor: return "Sürüm \(proje.surum)"
         }
     }
+}
+
+/// Listede seçili olmayan tarafın süren derlemesi
+private struct OtekiDerleme: View {
+    @ObservedObject var derleyici: Derleyici
+    let ad: String
+    var body: some View { if derleyici.durum == .calisiyor { Text("\(ad): \(derleyici.gunluk.split(separator: "\n").first.map(String.init) ?? "derleniyor")").font(.subheadline).foregroundStyle(.secondary).lineLimit(1) } }
 }
 
 /// Apple anahtarı, Mac bağlantısı ve sürüm

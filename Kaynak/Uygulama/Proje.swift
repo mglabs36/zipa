@@ -134,8 +134,10 @@ final class ProjeDeposu: ObservableObject {
             acilacak = id
         } catch { hata = error.localizedDescription }
     }
+    private static func suruyorHatasi(_ p: Proje) -> Sorun { Sorun("\(p.ad) şu an derleniyor. Derleme yarıda kalmasın diye kodu yenilenmedi. Bitmesini bekle ya da iptal et, sonra yeniden dene.") }
     private struct TamGerekli: Error {}
     private func gitHubdanKur(_ k: GitHubKaynagi, _ b: MacBaglantisi, artir: Bool) async throws -> String {
+        if let p = projeler.first(where: { $0.depo?.depo == k.depo && Derleyici.suruyor($0.id) }) { throw Self.suruyorHatasi(p) }
         let sha = try await b.sonSha(k), agac = try? await b.agac(k.depo, sha)
         // Büyük depo telefona hiç inmez; tanınamazsa ya da telefonda derlenecekse tamamı alınır
         if let agac, agac.toplam > MacBaglantisi.buyuk {
@@ -205,7 +207,7 @@ final class ProjeDeposu: ObservableObject {
 
     /// Aynı proje yeniden gelirse kaynakları yenilenir; seçilen ad, kimlik ve önceki derlemeler korunur.
     private func kur(ad zipAdi: String, kaynak nereden: GitHubKaynagi?, sha: String?, agac: DepoAgaci?, hafif: Bool, artir: Bool, yepyeni: Bool = false, onayli: Bool = true, doldur: @escaping (URL) throws -> [String: Any]) async throws -> String {
-        let eskiler = projeler, derlenen = Dictionary(uniqueKeysWithValues: eskiler.compactMap { p in Derleyici.sonSurum(p.isNo).map { (p.id, $0) } })
+        let eskiler = projeler, suren = Set(eskiler.filter { Derleyici.suruyor($0.id) }.map(\.id)), derlenen = Dictionary(uniqueKeysWithValues: eskiler.compactMap { p in Derleyici.sonSurum(p.isNo).map { (p.id, $0) } })
         let (id, eski) = try await Task.detached(priority: .userInitiated) { () throws -> (String, String?) in
             let fm = FileManager.default
             try fm.createDirectory(at: Self.kok, withIntermediateDirectories: true)
@@ -221,6 +223,7 @@ final class ProjeDeposu: ObservableObject {
                 if tahmin.contains("ad") { b["ad"] = nereden?.ad ?? (b["kok"] as? String == "." ? zipAdi : b["ad"]) }
                 if tahmin.contains("kimlik") { b["kimlik"] = ProjeBilgi.kimlikOner(b["ad"] as? String ?? "") }
                 let ayni = yepyeni ? nil : eskiler.first { ProjeBilgi.ayni($0.bilgi, b) } ?? eskiler.first { nereden != nil && $0.depo?.depo == nereden?.depo && $0.bilgi["tur"] as? String == b["tur"] as? String }
+                if let e = ayni, suren.contains(e.id) { throw Sorun("\(e.ad) şu an derleniyor. Derleme yarıda kalmasın diye kodu yenilenmedi. Bitmesini bekle ya da iptal et, sonra yeniden dene.") }
                 if let e = ayni, !onayli, e.yerelDegisti { throw UstuneYazma(ad: e.ad) }
                 if let e = ayni { Self.koru(e.bilgi, &b) }
                 // Yeni kodun sürümü daha ilerideyse o kullanılır

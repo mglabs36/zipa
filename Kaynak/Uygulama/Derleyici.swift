@@ -53,6 +53,8 @@ final class Derleyici: ObservableObject {
     static func hazirVar(_ p: Proje) -> Bool { secili(p.isNo) != nil }
     private static let soru = "Derlendi. Şimdi imzayı seç."
     private var surenAd = "", surenKimlik = ""
+    /// Derleme GitHub'da sürüyor ama telefon izleyemedi (internet ya da erişim anahtarı)
+    private var izlenemedi = false
     private var suren: Derlenecek?
 
     /// Derlemeyi bırakır. Mac'teki iş geri alınır, önceki hazır derleme varsa o görünür.
@@ -107,7 +109,7 @@ final class Derleyici: ObservableObject {
     func basla(_ is_: Derlenecek, ad: String, kimlik: String, hesap: ImzaHesabi? = nil, sor: Bool = true) {
         guard durum != .calisiyor else { return }
         durum = .calisiyor
-        tamGunluk = ""; sira += 1; suren = is_; surenAd = ad; surenKimlik = kimlik; imzadaTakildi = false
+        tamGunluk = ""; sira += 1; suren = is_; surenAd = ad; surenKimlik = kimlik; imzadaTakildi = false; izlenemedi = false
         let benim = sira
         switch is_ {
         case .kod(_, let d): isBilgisi = "Uygulama: \(ad) (\(kimlik))\nTür: tek dosya, \(d.rawValue)\nDerlendiği yer: bu telefon"
@@ -238,15 +240,29 @@ final class Derleyici: ObservableObject {
         acik[id] = nil
         if let no = UserDefaults.standard.object(forKey: isAnahtari(id)) as? Int, let m = MacDeposu.ortak.hesap { Task { await MacBaglantisi(m).isiSil(no) } }
         for u in [yer(id), macKlasoru.appendingPathComponent(id)] { try? FileManager.default.removeItem(at: u) }
-        for a in ["macimza|", "machazir|", "macisi|", "macad|", "secili|", "eskikod|"] { UserDefaults.standard.removeObject(forKey: a + id) }
+        for a in ["macimza|", "machazir|", "macisi|", "macad|", "macbas|", "secili|", "eskikod|"] { UserDefaults.standard.removeObject(forKey: a + id) }
     }
     private static func isAnahtari(_ id: String) -> String { "macisi|" + id }
+    /// Projenin iPhone ya da Android derlemesi sürüyor mu?
+    static func suruyor(_ id: String) -> Bool { ["", Proje.apkEki].contains { acik[id + $0]?.durum == .calisiyor || UserDefaults.standard.object(forKey: isAnahtari(id + $0)) != nil } }
+    /// Zipa kapanıp açılınca GitHub'da süren ya da bu arada biten bütün derlemeleri izlemeye devam eder
+    static func surdur(_ l: [Proje], _ m: MacHesabi) {
+        for p in l { for h in p.hedefler {
+            var q = p; if q.apk != (h == "apk") { q.apk = h == "apk" }
+            guard bekleyen(q) != nil else { continue }
+            let d = icin(q); guard d.durum != .calisiyor, d.durum != .hata || d.izlenemedi else { continue }
+            d.yenidenImza = false; d.basla(.mac(q, m), ad: q.ad.trimmingCharacters(in: .whitespaces), kimlik: q.kimlik)
+        } }
+    }
     /// Zipa kapanmış olsa bile Mac'te süren iş
     static func bekleyen(_ p: Proje) -> Int? { UserDefaults.standard.object(forKey: isAnahtari(p.isNo)) as? Int }
 
     private func macte(_ p: Proje, _ m: MacHesabi, ad: String, kimlik: String, hesap: ImzaHesabi?, sor: Bool) {
         let benim = sira
-        let anahtar = Self.isAnahtari(p.isNo), b = MacBaglantisi(m), t0 = Date()
+        let anahtar = Self.isAnahtari(p.isNo), b = MacBaglantisi(m)
+        // Süre, Zipa kapanıp açılsa da derlemenin başından sayılır
+        let baslangic = "macbas|" + p.isNo; if Self.bekleyen(p) == nil || UserDefaults.standard.object(forKey: baslangic) == nil { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: baslangic) }
+        let t0 = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: baslangic))
         // Yeni telefon eklenince yalnızca imza yenilenir, Mac'e gidilmez
         let hazir = Self.macKlasoru.appendingPathComponent(p.isNo)
         // yarim: Mac'ten geldi, imzası henüz atılmadı
@@ -255,6 +271,8 @@ final class Derleyici: ObservableObject {
         gunluk = "Proje hazırlanıyor…"
         gorev = Task {
             var imzada = false
+            // Sonuç telefona yazılmadan GitHub'daki iş silinmez: Zipa tam o sırada kapanırsa yeniden alınır
+            let isiBitir = { if let n = Self.bekleyen(p) { UserDefaults.standard.removeObject(forKey: anahtar); Task { await b.isiSil(n) } } }
             do {
                 if !(yalnizImza && FileManager.default.fileExists(atPath: hazir.path)) {
                     var no = Self.bekleyen(p)
@@ -288,13 +306,15 @@ final class Derleyici: ObservableObject {
                             guard let self, benim == self.sira else { return }
                             let sn = Date().timeIntervalSince(t0)
                             if m.hasPrefix(MacBaglantisi.iniyor) { if self.durum == .calisiyor { self.gunluk = m; self.ilerleme = max(self.ilerleme, 0.77) }; return }
-                            self.gunluk = m + " \(Int(sn) / 60) dk"
+                            self.gunluk = m + " \(Int(sn) / 60) dk" + (m.contains("derliyor") && sn > 35 * 60 ? "\nNormalden uzun sürüyor, GitHub'ın makinesi takılmış olabilir. İstersen iptal edip yeniden derle." : "")
                             // Xcode ne kadar kaldığını söylemez; fermuar giderek yavaşlayarak ilerler
                             self.ilerleme = max(self.ilerleme, m.contains("derliyor") ? 0.25 + 0.5 * (1 - exp(-sn / 180)) : 0.2)
                         }
-                    } catch { if benim == sira, !(error is URLError), !(error is CancellationError) { if UIApplication.shared.applicationState != .active { Haberci.haberVer(p.isNo, no!, oldu: false) }; UserDefaults.standard.removeObject(forKey: anahtar); let n = no!; Task { await b.isiSil(n) } }; throw error }
+                    } catch {
+                        if benim == sira, !(error is URLError), !(error is CancellationError), !(error is MacBaglantisi.IzinHatasi) { if UIApplication.shared.applicationState != .active { Haberci.haberVer(p.isNo, no!, oldu: false) }; isiBitir() }
+                        throw error
+                    }
                     try Task.checkCancellation()
-                    UserDefaults.standard.removeObject(forKey: anahtar)
                     gunluk = "Paket açılıyor…"; ilerleme = 0.8
                     let acilan = try await Task.detached { () throws -> URL in
                         let k = try Self.yeniYapi(), z = k.appendingPathComponent("sonuc.zip")
@@ -309,10 +329,14 @@ final class Derleyici: ObservableObject {
                     try FileManager.default.createDirectory(at: Self.macKlasoru, withIntermediateDirectories: true)
                     try FileManager.default.moveItem(at: acilan, to: hazir)
                     if UIApplication.shared.applicationState != .active { Haberci.haberVer(p.isNo, no!, oldu: true) }
-                    if !p.apk { UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari) }
+                    if !p.apk { UserDefaults.standard.set(secim, forKey: yarim); UserDefaults.standard.set(secim, forKey: hazirAnahtari); isiBitir() }
                 }
                 try Task.checkCancellation()
-                if p.apk { try await apkBitir(p, hazir, ad: ad, kimlik: kimlik, benim: benim); return }
+                if p.apk {
+                    let kod: (Int, String?, Int)
+                    do { kod = try Self.apkOku(hazir, kimlik) } catch { isiBitir(); throw error }
+                    try await apkBitir(p, hazir, kod, ad: ad, kimlik: kimlik, benim: benim); if benim == sira { isiBitir() }; return
+                }
                 if let h = ProjeBilgi.kimlikSorunu(hazir, beklenen: kimlik) {
                     for a in [yarim, hazirAnahtari] { UserDefaults.standard.removeObject(forKey: a) }
                     throw Sorun(h)
@@ -331,20 +355,25 @@ final class Derleyici: ObservableObject {
                 if hesap != nil { kurulacak = KurulacakUygulama(ipa: ipa, ad: ad, kimlik: gercek, surum: surum, yayin: yayin, simge: p.simge) }
                 ilerleme = 1
                 durum = .bitti(ipa)
-            } catch { guard benim == sira else { return }; imzadaTakildi = imzada; tamGunluk = (error as? DerlemeHatasi)?.gunluk ?? ""; gunluk = error.localizedDescription; durum = .hata }
+            } catch { guard benim == sira else { return }; imzadaTakildi = imzada; izlenemedi = error is URLError || error is MacBaglantisi.IzinHatasi; tamGunluk = (error as? DerlemeHatasi)?.gunluk ?? ""; gunluk = error.localizedDescription; durum = .hata }
         }
     }
-    /// Derlenen APK'yı bu telefondaki anahtarla imzalar. Soru sorulmaz: Android'de tek imza yolu vardır.
-    private func apkBitir(_ p: Proje, _ hazir: URL, ad: String, kimlik: String, benim: Int) async throws {
-        defer { try? FileManager.default.removeItem(at: hazir) }
+    /// Gelen paketteki sürüm numarası, sürüm ve en düşük Android
+    nonisolated private static func apkOku(_ hazir: URL, _ kimlik: String) throws -> (Int, String?, Int) {
         guard let v = try? Data(contentsOf: hazir.appendingPathComponent("apk.json")), let j = (try? JSONSerialization.jsonObject(with: v)) as? [String: Any], let kod = j["kod"] as? Int else { throw Sorun("Derlenen paket eksik geldi.") }
         guard j["kimlik"] as? String == kimlik else { throw Sorun("Derlenen uygulamanın kimliği \(j["kimlik"] as? String ?? "yok"), Zipa'da ise \(kimlik) yazıyor. Başka bir uygulamanın yerine geçmesin diye imzalanmadı.") }
+        return (kod, j["surum"] as? String, j["enAz"] as? Int ?? 0)
+    }
+    /// Derlenen APK'yı bu telefondaki anahtarla imzalar. Soru sorulmaz: Android'de tek imza yolu vardır.
+    private func apkBitir(_ p: Proje, _ hazir: URL, _ paket: (Int, String?, Int), ad: String, kimlik: String, benim: Int) async throws {
+        defer { try? FileManager.default.removeItem(at: hazir) }
+        let (kod, paketSurumu, enAz) = paket
         gunluk = "İmzalanıyor…"; ilerleme = 0.88
         let depo = ApkAnahtarDeposu.ortak, a = try await depo.al(), k = try Self.yeniYapi(); defer { Self.yapiSil(k) }
         let temiz = ad.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(), cikan = k.appendingPathComponent((temiz.isEmpty ? "Uygulama" : temiz) + ".apk")
         try await Task.detached(priority: .userInitiated) { try ApkImza.imzala(hazir.appendingPathComponent("uygulama.apk"), cikan, a) }.value
         guard benim == sira else { return }
-        let yayin = Int(Date().timeIntervalSince1970), surum = j["surum"] as? String ?? p.surum, enAz = j["enAz"] as? Int ?? 0, boy = ((try? FileManager.default.attributesOfItem(atPath: cikan.path)[.size]) as? Int) ?? 0
+        let yayin = Int(Date().timeIntervalSince1970), surum = paketSurumu ?? p.surum, boy = ((try? FileManager.default.attributesOfItem(atPath: cikan.path)[.size]) as? Int) ?? 0
         gunluk = "\(cikan.lastPathComponent) hazır\n\(boy > 10 << 20 ? "\(boy >> 20) MB" : "\(boy >> 10) KB"), \(ProjeBilgi.androidSurumu(max(24, enAz))) ve üstü" + (depo.yedekVar ? "" : "\n\nİmza anahtarının yedeğini al: Ayarlar, APK imzası.")
         let u = try sakla(cikan, p, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, imzali: true, yazi: gunluk, kod: kod)
         kurulacak = KurulacakUygulama(ipa: u, ad: ad, kimlik: kimlik, surum: surum, yayin: yayin, simge: p.simge, kod: kod)

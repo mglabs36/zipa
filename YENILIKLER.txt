@@ -1,1 +1,1 @@
-Derleme bittiğinde Zipa artık "Bağlantı yok" yerine "Derlendi, indiriliyor" yazar ve ne kadarının indiğini gösterir. Yarıda kesilen indirme kaldığı yerden sürer.
+Süren ve biten derlemeler artık kaybolmuyor: Zipa kapanıp açılsa da kendiliğinden sürer ve Projeler listesinde görünür. İptal edince GitHub'daki iş de durur. İnternet kesilse de derleme atılmaz, geçen süre baştan sayılır.
