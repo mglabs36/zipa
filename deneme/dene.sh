@@ -36,4 +36,6 @@ d = json.load(open(sys.argv[1])); assert d["kaynaklar"] == ["../Ortak/b.swift", 
 assert any("Zip'in dışını" in n["metin"] for n in d["notlar"]), d
 P
 mapfile -t D < <($T/a d deneme/zar/Kaynak/Hesap/Istatistik.m $T/i.o MiniSDK deneme/zar/Kaynak/Hesap); clang -cc1 -Werror "${D[@]}"
+# "universal" kabındaki programların imzası
+c++ -std=c++17 -O1 -g -fsanitize=address,undefined -w deneme/evrensel.cpp -o $T/ev && $T/ev $T/uyg
 file $T/uyg; ls -l $T/uyg; echo $T

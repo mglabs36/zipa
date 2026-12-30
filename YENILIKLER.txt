@@ -1,1 +1,1 @@
-Süren ve biten derlemeler artık kaybolmuyor: Zipa kapanıp açılsa da kendiliğinden sürer ve Projeler listesinde görünür. İptal edince GitHub'daki iş de durur. İnternet kesilse de derleme atılmaz, geçen süre baştan sayılır.
+Flutter projeleri artık telefonda Ad Hoc ile imzalanıyor: "Program dosyası 64 bit Mach-O değil" hatası giderildi.

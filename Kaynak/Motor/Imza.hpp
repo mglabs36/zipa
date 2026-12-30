@@ -138,12 +138,31 @@ inline Veri cms(const Veri &klasor, const Veri &sertifika, const std::vector<Ver
 /// ana: uygulamanın ya da eklentinin programı (yetki alır); kütüphanelerde false. ek: temel üç yetkiye eklenecekler.
 struct ImzaBilgisi { std::string kimlik, takim; Veri sertifika; std::vector<Veri> zincir; Rsa anahtar; time_t zaman; bool ana = true; Deger ek; };
 
+/// "Universal" kabındaki programı düz arm64 yapar (Flutter, App.framework'ü tek mimari olsa bile bu kaba koyar). Kap değilse dokunmaz.
+inline std::string arm64Ayikla(Veri &p) {
+    auto b4o = [&](size_t i) { return uint32_t(p[i]) << 24 | uint32_t(p[i + 1]) << 16 | uint32_t(p[i + 2]) << 8 | p[i + 3]; };
+    auto b8o = [&](size_t i) { return uint64_t(b4o(i)) << 32 | b4o(i + 4); };
+    if (p.size() < 8 || (b4o(0) != 0xcafebabe && b4o(0) != 0xcafebabf)) return "";
+    const bool genis = b4o(0) == 0xcafebabf; const size_t kayit = genis ? 32 : 20, n = b4o(4);
+    if (n > 32 || 8 + n * kayit > p.size()) return "Universal program başlığı bozuk.";
+    uint64_t yer = 0, boy = 0;
+    for (size_t i = 0; i < n; i++) {
+        const size_t k = 8 + i * kayit; if (b4o(k) != 0x0100000c) continue;
+        const bool duz = (b4o(k + 4) & 0xffffff) != 2; if (boy && !duz) continue; // arm64, arm64e'den önce gelir
+        yer = genis ? b8o(k + 8) : b4o(k + 8); boy = genis ? b8o(k + 16) : b4o(k + 12); if (duz) break;
+    }
+    if (!boy) return "Programda arm64 parçası yok.";
+    if (yer > p.size() || boy > p.size() - yer) return "Universal program başlığı bozuk.";
+    p.erase(p.begin() + yer + boy, p.end()); p.erase(p.begin(), p.begin() + yer); return "";
+}
+
 /// Programı yerinde imzalar. dosyalar: program dışındaki her şey (Info.plist ve embedded.mobileprovision dahil). Hata yoksa boş metin döner.
 inline std::string imzala(Veri &p, const Dosyalar &dosyalar, const ImzaBilgisi &b, std::string &kaynaklar) {
     auto o4 = [&](size_t i) { uint32_t x; memcpy(&x, &p[i], 4); return x; }; auto o8 = [&](size_t i) { uint64_t x; memcpy(&x, &p[i], 8); return x; };
     auto y4 = [&](size_t i, uint32_t x) { memcpy(&p[i], &x, 4); }; auto y8 = [&](size_t i, uint64_t x) { memcpy(&p[i], &x, 8); };
     Sertifika s = sertifikaOku(b.sertifika); if (!s.gecerli) return "Sertifika okunamadı.";
     if (b.zincir.empty() || sertifikaOku(b.zincir[0]).konu != s.veren) return "Sertifikayı veren Apple ara sertifikası Zipa'da yok.";
+    if (const std::string h = arm64Ayikla(p); !h.empty()) return h;
     if (p.size() < 32 || o4(0) != 0xfeedfacf) return "Program dosyası 64 bit Mach-O değil.";
     size_t o = 32, le = 0, cs = 0; uint64_t metin = 0;
     for (uint32_t i = 0; i < o4(16); i++) {
