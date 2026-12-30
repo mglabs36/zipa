@@ -13,6 +13,8 @@ func dogru(_ d: Bool, _ ne: String) { if !d { print("HATA \(ne)"); exit(1) } }
 dogru(ProjeBilgi.disariTasan(b) == nil, "normal proje dışarı taşıyor sayıldı")
 dogru(ProjeBilgi.icinde("P", "../Ortak/a.swift") && ProjeBilgi.icinde(".", ".") && !ProjeBilgi.icinde("P", "../../x") && !ProjeBilgi.icinde(".", "a/../../x"), "yol sınırı")
 for (k, v) in [("kaynaklar", ["../../x.swift"] as Any), ("dosyalar", ["x": "../../../x"]), ("dosyalar", ["../x": "x"]), ("simgeDosyasi", "../../x.png")] { var d = b; d[k] = v; dogru(ProjeBilgi.disariTasan(d) != nil, "dışarı taşan \(k)") }
+UserDefaults.standard.removeObject(forKey: "kimlikOneki"); ProjeBilgi.onekSec(sahip: "arkadas"); let onek1 = ProjeBilgi.onek; ProjeBilgi.onekSec(sahip: nil)
+dogru(onek1.hasPrefix("com.zipa") && onek1.count == 15 && ProjeBilgi.onek == onek1 && ProjeBilgi.kimlikOner("Oyun") == onek1 + "oyun", "başka hesapta kendine özel, değişmeyen önek \(onek1)"); ProjeBilgi.onekSec(sahip: "mglabs36")
 dogru(ProjeBilgi.kimlikOner("3310 Yılan Şöleni") == "com.mglabs.3310yilansoleni" && ProjeBilgi.kimlikOner("!") == "com.mglabs.uygulama", "Bundle ID önerisi")
 dogru(ProjeBilgi.ayni(b, b) && !ProjeBilgi.ayni(["hedef": "kaynak", "kimlik": ""], ["hedef": "kaynak", "kimlik": ""]), "aynı proje")
 let gecici = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

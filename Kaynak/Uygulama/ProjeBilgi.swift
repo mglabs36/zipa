@@ -4,10 +4,21 @@ import Foundation
 enum ProjeBilgi {
     static func enDusuk(_ s: String) -> String { s.compare("16.0", options: .numeric) == .orderedAscending ? "16.0" : s }
 
+    /// Önerilen Bundle ID'lerin başı. Apple bir kimliği tek hesaba verir; bu yüzden her telefonun öneki kendine özeldir.
+    /// Bir kez seçilir ve değişmez, yoksa eski projeler başka uygulama sayılırdı.
+    static var onek: String { UserDefaults.standard.string(forKey: "kimlikOneki") ?? "com.mglabs." }
+    static func onekSec(sahip: String?) {
+        let u = UserDefaults.standard
+        if sahip?.lowercased() == "mglabs36" { u.set("com.mglabs.", forKey: "kimlikOneki"); return }
+        guard u.string(forKey: "kimlikOneki") == nil else { return }
+        let o = "com.zipa" + String((0..<6).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement()! }) + "."
+        u.set(o, forKey: "kimlikOneki"); if u.string(forKey: "kimlik") == nil { u.set(o + "deneme", forKey: "kimlik") }
+    }
+
     /// Kendi Bundle ID'si olmayan projeye addan öneri
     static func kimlikOner(_ ad: String) -> String {
         let s = ad.replacingOccurrences(of: "ı", with: "i").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en")).lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-        return "com.mglabs." + (s.isEmpty ? "uygulama" : s)
+        return onek + (s.isEmpty ? "uygulama" : s)
     }
 
     /// Android kimliği tire kabul etmez, her parçası harfle başlar
@@ -15,7 +26,7 @@ enum ProjeBilgi {
         let p = k.split(separator: ".").map { s -> String in
             let t = String(s.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" }); return t.first.map { $0.isLetter ? t : "a" + t } ?? "a"
         }
-        return p.count > 1 ? p.joined(separator: ".") : "com.mglabs." + (p.first ?? "uygulama")
+        return p.count > 1 ? p.joined(separator: ".") : onek + (p.first ?? "uygulama")
     }
     static func androidSurumu(_ api: Int) -> String {
         let l = [24: "7", 25: "7.1", 26: "8", 27: "8.1", 28: "9", 29: "10", 30: "11", 31: "12", 32: "12L", 33: "13", 34: "14", 35: "15", 36: "16"]; return "Android " + (l[api] ?? "\(api - 20)")

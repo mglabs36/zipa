@@ -17,29 +17,31 @@ a.kur:focus-visible{outline:3px solid var(--dis);outline-offset:3px}ol{padding-l
 <ol id="adim" hidden><li>Kur'a bas, çıkan soruda Yükle'yi seç.</li><li>Ana ekrana dön, uygulama orada kurulur.</li><li>Uygulama zaten varsa üstüne kurulur, verilerin kalır.</li><li>Kurulmazsa telefonun kayıtlı değildir. UDID'ni uygulamayı gönderene ilet.</li></ol>
 <ol id="adimapk" hidden><li>İndirmeye izin ver, inen dosyaya dokun.</li><li>İlk seferde Android "bu kaynağa izin ver" diye sorar. İzin verip geri dön, Kur'a bas.</li><li>Uygulama zaten varsa üstüne kurulur, verilerin kalır.</li><li>"Uygulama yüklenmedi" derse telefondaki uygulama başka bir imzayla kurulmuştur. Onu silip yeniden dene; içindeki veriler de silinir.</li></ol></main>
 <script>
-const e = (i) => document.getElementById(i), k = decodeURIComponent(location.hash.slice(1));
+const e = (i) => document.getElementById(i), ek = decodeURIComponent(location.hash.slice(1)).split('/'), k = ek.pop();
+// #kimlik ya da başka bir hesabın yayını: #sahip/depo/kimlik
+const depo = ek.length ? ek.join('/') : '__DEPO__', baska = ek.length > 0;
 const bitir = (ad, not) => { e('ad').textContent = ad; e('not').textContent = not; };
 (async () => {
-  if (!/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/.test(k)) return bitir('Bağlantı eksik', 'Sana gönderilen bağlantının tamamını aç.');
+  if (!/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/.test(k) || (baska && !/^[A-Za-z0-9-]+\/(?!\.+$)[A-Za-z0-9._-]+$/.test(depo))) return bitir('Bağlantı eksik', 'Sana gönderilen bağlantının tamamını aç.');
   try {
     // Aynı uygulamanın iPhone ve Android'i ayrı yayınlanır; telefona uyan gösterilir
     const android = /Android/.test(navigator.userAgent), telefon = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
-    const al = (d) => fetch(`https://raw.githubusercontent.com/__DEPO__/main/yayin/${k}/${d}.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
+    const al = (d) => fetch(`https://raw.githubusercontent.com/${depo}/main/yayin/${k}/${d}.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
     let y = await al(android ? 'android' : 'bilgi');
     if (y.status === 404) y = await al(android ? 'bilgi' : 'android');
     if (y.status === 404) return bitir('Yayında değil', 'Bu uygulama artık bu bağlantıdan dağıtılmıyor.');
     if (!y.ok) throw 0;
     const b = await y.json(); document.title = b.ad; bitir(b.ad, b.not || '');
-    e('surum').textContent = `Sürüm ${b.surum}, ${new Date(b.yayin * 1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    e('surum').textContent = `Sürüm ${b.surum}, ${new Date(b.yayin * 1000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}` + (baska ? `. Yayınlayan GitHub hesabı: ${ek[0]}` : '');
     if (/^[A-Za-z0-9+/=]+$/.test(b.simge || '')) { e('simge').src = 'data:image/png;base64,' + b.simge; e('simge').hidden = false; }
-    const apk = !!b.apk, ek = (m) => { e('not').textContent += (b.not ? '\n\n' : '') + m; };
+    const apk = !!b.apk, ekle = (m) => { e('not').textContent += (b.not ? '\n\n' : '') + m; };
     if (apk) {
-      if (!android) return ek(telefon ? 'Bu uygulama yalnızca Android için yayınlandı.' : 'Kurmak için bu sayfayı Android telefonunda aç.');
-      if (!String(b.apk).startsWith('https://github.com/__DEPO__/releases/download/')) throw 0;
+      if (!android) return ekle(telefon ? 'Bu uygulama yalnızca Android için yayınlandı.' : 'Kurmak için bu sayfayı Android telefonunda aç.');
+      if (!String(b.apk).startsWith(`https://github.com/${depo}/releases/download/`)) throw 0;
       e('kur').href = b.apk; e('kur').textContent = 'APK\'yı indir'; e('kur').hidden = e('adimapk').hidden = false; return;
     }
-    if (!telefon) return ek(android ? 'Bu uygulama yalnızca iPhone için yayınlandı.' : 'Kurmak için bu sayfayı iPhone\'unda Safari ile aç.');
-    if (!String(b.kur).startsWith('https://raw.githubusercontent.com/__DEPO__/')) throw 0;
+    if (!telefon) return ekle(android ? 'Bu uygulama yalnızca iPhone için yayınlandı.' : 'Kurmak için bu sayfayı iPhone\'unda Safari ile aç.');
+    if (!String(b.kur).startsWith(`https://raw.githubusercontent.com/${depo}/`)) throw 0;
     e('kur').href = 'itms-services://?action=download-manifest&url=' + encodeURIComponent(b.kur); e('kur').hidden = e('adim').hidden = false;
   } catch { bitir('Açılamadı', 'İnternet bağlantını kontrol edip sayfayı yenile.'); }
 })();

@@ -4,14 +4,15 @@ import SwiftUI
 struct MacEkrani: View {
     @ObservedObject var depo: MacDeposu
     @Environment(\.dismiss) private var kapat
-    @State private var ad = "mglabs36/zipa-derle"
+    @State private var ad = ""
     @State private var jeton = ""
     @State private var anahtar = MacKilidi.yeniAnahtar()
     @State private var kopyalandi = false
     @State private var calisiyor = false
     @State private var mesaj = ""
 
-    private var temizAd: String { ad.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Yalnızca kullanıcı adı yazılırsa deponun adı zipa-derle sayılır
+    private var temizAd: String { let a = ad.trimmingCharacters(in: .whitespacesAndNewlines); return a.isEmpty || a.contains("/") ? a : a + "/zipa-derle" }
     private var sahip: String { String(temizAd.split(separator: "/").first ?? "") }
 
     var body: some View {
@@ -19,16 +20,21 @@ struct MacEkrani: View {
             Form {
                 if let h = depo.hesap {
                     Section { LabeledContent("Depo", value: h.depo) } header: { Text("Hazır") } footer: { Text("Apple modülü kullanan projeler GitHub'daki Mac'te, APK'lar GitHub'daki Linux makinesinde derlenir. Projen kilitli gider, imza telefonunda atılır.") }
-                    Section { Button("Bağlantıyı kaldır", role: .destructive) { depo.sil(); anahtar = MacKilidi.yeniAnahtar(); kopyalandi = false; mesaj = "" } }
+                    Section { Button("Bağlantıyı kaldır", role: .destructive) { ad = h.depo; depo.sil(); anahtar = MacKilidi.yeniAnahtar(); kopyalandi = false; mesaj = "" } }
                 } else {
                     Section {
-                        TextField("sahip/depo", text: $ad).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    } header: { Text("Derleme deposu") }
+                        TextField("GitHub kullanıcı adın", text: $ad).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        if !temizAd.isEmpty { LabeledContent("Depo", value: temizAd) }
+                        if sahip.lowercased() != "mglabs36" {
+                            Link(destination: URL(string: "https://github.com/mglabs36/zipa-derle/fork")!) { Label("Depoyu hesabına kopyala", systemImage: "arrow.triangle.branch") }
+                            if !temizAd.isEmpty, let u = URL(string: "https://github.com/\(temizAd)/actions") { Link(destination: u) { Label("Actions'a izin ver", systemImage: "play.circle") } }
+                        }
+                    } header: { Text("Derleme deposu") } footer: { if sahip.lowercased() != "mglabs36" { Text("İlk kez kuruyorsan önce depoyu hesabına kopyala (**Create fork**). Sonra kopyanın Actions sayfasında iş akışlarını aç, yoksa derleme başlamaz.") } }
                     Section {
                         Button {
                             UIPasteboard.general.setItems([["public.utf8-plain-text": anahtar.base64EncodedString()]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)]); kopyalandi = true
                         } label: { Label(kopyalandi ? "Kopyalandı" : "Kilit anahtarını kopyala", systemImage: kopyalandi ? "checkmark" : "doc.on.doc") }
-                        if let u = URL(string: "https://github.com/\(temizAd)/settings/secrets/actions/new") { Link(destination: u) { Label("GitHub'da ekle", systemImage: "arrow.up.right.square") } }
+                        if !temizAd.isEmpty, let u = URL(string: "https://github.com/\(temizAd)/settings/secrets/actions/new") { Link(destination: u) { Label("GitHub'da ekle", systemImage: "arrow.up.right.square") } }
                     } header: { Text("1. Kilit anahtarı") } footer: { Text("Name alanına **ZIPA_ANAHTAR** yaz, Secret alanına yapıştır, **Add secret**'a bas.") }
                     Section {
                         if let u = URL(string: "https://github.com/settings/personal-access-tokens/new?name=Zipa&target_name=\(sahip)&expires_in=365&contents=write") { Link(destination: u) { Label("Erişim anahtarı oluştur", systemImage: "arrow.up.right.square") } }

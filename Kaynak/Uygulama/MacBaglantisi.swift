@@ -15,7 +15,10 @@ final class MacDeposu: ObservableObject {
     private init() {
         var q = Self.sorgu; q[kSecReturnData as String] = true
         var o: CFTypeRef?
-        if SecItemCopyMatching(q as CFDictionary, &o) == errSecSuccess, let d = o as? Data { hesap = try? JSONDecoder().decode(MacHesabi.self, from: d) }
+        let s = SecItemCopyMatching(q as CFDictionary, &o)
+        if s == errSecSuccess, let d = o as? Data { hesap = try? JSONDecoder().decode(MacHesabi.self, from: d) }
+        // Keychain o an okunamadıysa önek seçilmez, sonraki açılışta seçilir
+        if hesap != nil || s == errSecItemNotFound { ProjeBilgi.onekSec(sahip: hesap?.depo.split(separator: "/").first.map(String.init)) }
     }
     func kaydet(_ h: MacHesabi) throws {
         sil()
@@ -24,7 +27,7 @@ final class MacDeposu: ObservableObject {
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let s = SecItemAdd(q as CFDictionary, nil)
         guard s == errSecSuccess else { throw Sorun("Keychain'e kaydedilemedi (\(s)).") }
-        hesap = h
+        hesap = h; ProjeBilgi.onekSec(sahip: h.depo.split(separator: "/").first.map(String.init))
     }
     func sil() { SecItemDelete(Self.sorgu as CFDictionary); hesap = nil }
 }

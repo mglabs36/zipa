@@ -7,7 +7,9 @@ struct Yayin: Codable, Identifiable, Equatable {
     var kod: Int?, apk: String?, boy: Int?, ozet: String?, imza: String?
     var android: Bool { kod != nil }
     var id: String { kimlik + (android ? Proje.apkEki : "") }
-    var baglanti: URL { URL(string: "https://mglabs36.github.io/zipa/kur/#\(kimlik)")! }
+    /// Yayının durduğu depo, dosyasının adresinden okunur
+    var depo: String { (URL(string: apk ?? kur)?.pathComponents ?? []).dropFirst().prefix(2).joined(separator: "/") }
+    var baglanti: URL { URL(string: "https://mglabs36.github.io/zipa/kur/#" + (depo.isEmpty || depo.lowercased() == "mglabs36/zipa-derle" ? "" : depo + "/") + kimlik)! }
     var tarih: Date { Date(timeIntervalSince1970: TimeInterval(yayin)) }
 }
 

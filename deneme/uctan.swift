@@ -59,6 +59,12 @@ final class TaklitGitHub: URLProtocol {
     URLProtocol.unregisterClass(TaklitGitHub.self)
     try dogru(DepoAdi.oner("Yılan Oyunu: Şahane/2") == "Yilan-Oyunu-Sahane-2" && DepoAdi.oner("İğde") == "Igde" && !DepoAdi.gecerli("a b") && !DepoAdi.gecerli("ş") && !DepoAdi.gecerli("..") && DepoAdi.gecerli("a.b_c-1"), "depo adları")
 
+    print("== Yayın bağlantısı")
+    func yb(_ kur: String, _ apk: String?) -> String { Yayin(ad: "A", kimlik: "com.a.b", surum: "1", yayin: 1, not: "", kur: kur, simge: nil, apk: apk).baglanti.absoluteString }
+    let yk = "https://mglabs36.github.io/zipa/kur/#"
+    try dogru(yb("https://raw.githubusercontent.com/mglabs36/zipa-derle/abc/yayin/com.a.b/manifest.plist", nil) == yk + "com.a.b" && yb("", "https://github.com/mglabs36/zipa-derle/releases/download/x/1.apk") == yk + "com.a.b", "kendi bağlantıların aynı")
+    try dogru(yb("https://raw.githubusercontent.com/arkadas/zipa-derle/abc/yayin/com.a.b/manifest.plist", nil) == yk + "arkadas/zipa-derle/com.a.b" && yb("", "https://github.com/arkadas/zipa-derle/releases/download/x/1.apk") == yk + "arkadas/zipa-derle/com.a.b", "başka hesabın bağlantısı kendi deposuna gider")
+
     print("== Dal sürümleri")
     let dallar = try await b.dallar(GitHubDeposu(id: "mglabs36/MG-Muzik", gizli: false, tarih: nil, varsayilan: "main"))
     for (d, v) in [("surum-2.3", "2.6"), ("main", "2.1")] { let s = await b.surum("mglabs36/MG-Muzik", dallar.first { $0.id == d }!.sha) ?? "yok"; try dogru(s.hasPrefix(v), "\(d) → \(s)") }

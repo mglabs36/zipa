@@ -1,2 +1,1 @@
-Ayarlar'a GitHub depolarım eklendi: Zipa'dan yeni depo açabilir, adını ve açıklamasını değiştirebilir, silebilirsin. Her işlem ayrıca onay ister, silmek için deponun adını da yazarsın.
-GitHub'a yükle ekranına Yeni depo aç düğmesi geldi.
+Zipa başka birinin hesabıyla da kurulabiliyor: Yayınla bağlantısı onun kendi yayınını açar, derleme deposu adımları ekranda anlatılır, önerilen Bundle ID'ler ona özel olur. Senin bağlantıların ve kimliklerin aynı kaldı.
